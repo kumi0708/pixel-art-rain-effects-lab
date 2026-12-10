@@ -1,0 +1,21 @@
+; Engine configuration file.
+; Godot 4.3-4.7 single-pass pixel rainy alley project.
+
+config_version=5
+
+[application]
+
+config/name="Pixel Rainy Alley"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.3")
+
+[display]
+
+window/size/viewport_width=960
+window/size/viewport_height=960
+window/stretch/mode="viewport"
+window/stretch/aspect="keep"
+
+[rendering]
+
+textures/canvas_textures/default_texture_filter=0
