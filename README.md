@@ -1,38 +1,268 @@
-# Pixel Rainy Alley — Planar Puddle Reflections, HDR Bayer Warm Glow & Depth Rain (Godot 4 · WebGL2)
+<div align="center">
 
-**Live Interactive Browser Playground:** https://dominonotesexpert.github.io/pixel-rainy-alley/
+# 🏮 雨夜の横丁 — Pixel Art Rain Effects Lab
 
-![Preview](preview.jpg)
+**画像ファイルゼロ。すべての絵をコードで描き、雨の夜をリアルタイムで描く WebGL2 実験室。**
 
-A cozy `320×320` 16-bit rainy night Kyoto storefront & receding back-alley rendered with a single-pass GPU pixel shader that turns a dry matte cobblestone street into organic puddles, whole-pixel rippling lantern reflections, HDR-clamped warm lantern glow, lantern-lit rain streaks, arc-breaking elliptical puddle ripples, and deep-alley night mist.
+[**▶ ブラウザで遊ぶ（GitHub Pages）**](https://kumi0708.github.io/pixel-art-rain-effects-lab/) ・ [English README](README.en.md)
 
-## 16-Frame 6-Step Breakdown
+![雨夜の横丁](docs/images/hero.gif)
 
-![16-Frame Rainy Alley Breakdown](cheatsheet.gif)
+`320×180` ・ WebGL2 ・ 依存ライブラリなし ・ ビルド不要 ・ 約1,800行の素の JavaScript / GLSL
 
-## Live Browser Playground
+</div>
 
-Try it live at **https://dominonotesexpert.github.io/pixel-rainy-alley/** or open [`index.html`](index.html) locally in any desktop or mobile browser (zero dependencies, 60 FPS WebGL2):
-- **Drag horizontally across the street** to wipe between the dry base alley and living rainy night
-- **Toggle each of the 6 layers individually** (`Wet Puddles` / `Planar Reflections` / `HDR Warm Glow` / `Depth Rain & Lit Drops` / `Arc Ripples` / `Steam & Mist`) or click quick presets `0 → 6`
-- Adjust rain cycle speed and copy the Godot 4 shader in 1 click
+---
 
-## How It Works (6 Pixel-Locked Layers)
+## これは何？
 
-1. **Wet Cobbles & Organic Puddles**: Darken wet stones with top-bevel sky sheen, add a soaked damp rim around stone-hugging organic puddle basins, and preserve dry framing props (potted fern, utility pole).
-2. **Planar Rippled Reflections**: Flip the art vertically across the level stone curb (`0.52×` foreshortening) with whole-pixel horizontal line-scroll waves (steady near curb, `1px` mid, `2px` foreground) and distance mist attenuation down the receding side alley.
-3. **HDR-Clamped Warm Lantern Glow**: Accumulate linear warm light from every lantern and shoji window, compress softly via `V = m / (1 + 0.68m)` to prevent white channel clipping where lanterns overlap, then quantize with `4×4` Bayer ordered dithering.
-4. **2-Layer Depth Rain & Lit Drops**: Sparse slanted rain (`slope = -0.25` for exact seamless wrapping) in cool silver-blue that dynamically turns luminous honey-gold whenever drops slice through a lantern's halo.
-5. **5-Stage Arc-Breaking Elliptical Ripples**: Perspective-flattened elliptical rings `(1,0) → (2,1) → (4,2) → (6,3) → (8,4)` that break into top/bottom arcs (`|dy| >= ry/2`) in their final two frames and automatically tint gold inside warm reflections or steel-blue in dark water.
-6. **Ramen Steam & Deep-Alley Mist**: Gentle warm pixel steam wisps rising from the doorway plus drifting cool midnight atmospheric haze down the receding right alley.
+雨に濡れた夜の路地を、**ピクセルアートの見た目を崩さずに**リアルタイムで描くための技術デモです。
 
-## What's Inside
+- 🎨 **絵はすべて手続き生成** — 居酒屋、赤提灯、ネオン看板、自販機、黒猫、電柱、電線…… 320×180 の全ピクセルを `src/scene.js` が描いています。PNG は1枚も使っていません。
+- 💡 **夜はシェーダーが作る** — 描いているのは「昼間の素材色」だけ。夜の暗さ、提灯の光、ネオンの照り返しはすべて GPU の照明計算です。
+- 🌧️ **水と雨の物理** — 水たまりは路面の高さ場から育ち、波紋は GPU で波動方程式を解いて広がり、雨粒は周りの光を拾って光ります。
+- 🔬 **中身が全部見える** — G-Buffer・光・波紋・雨バッファなど 9 種類の中間結果をボタン1つで切り替えて観察できます。
 
-- `index.html` — Single-file offline WebGL2 interactive playground (GitHub Pages entry)
-- `godot_project/` — Runnable Godot 4.3–4.7 project (`rainy_alley.gdshader`, `main.tscn`, `main.gd`, verified zero-error on Godot 4.7.2)
-  - Keys `1–6`: toggle each layer · `W`: toggle wipe bar · `Space`: pause
-- `cheatsheet.gif` — 16-frame living 6-panel tutorial cheat-sheet (`960×768`)
+| 乾いた夜 ↔ 雨の夜（ドラッグで比較） | 落雷 |
+|:---:|:---:|
+| ![ワイプ比較](docs/images/wipe.png) | ![稲妻](docs/images/lightning.png) |
 
-## License
+## 遊び方
 
-MIT License.
+**▶ https://kumi0708.github.io/pixel-art-rain-effects-lab/**
+
+![UI](docs/images/ui.png)
+
+| 操作 | 内容 |
+|---|---|
+| キャンバスをクリック | その場所に水滴を落とす（水たまりなら波紋が広がる） |
+| `0`〜`8` | ビュー切替（最終／アルベド／発光／水たまり高さ／ライト／波紋／雨／反射／奥行き） |
+| `L` | 落雷 |
+| `W` | 乾いた夜との比較ワイプ（ドラッグで境界を移動） |
+| `Space` | 一時停止 |
+| スライダー | 雨量・風・水たまりの水位 |
+| チェックボックス | 10 個の効果を個別に ON/OFF |
+
+URL パラメータでも状態を指定できます（例: `?rain=1&wind=-0.6&puddle=0.7&view=5&lang=en`）。
+
+---
+
+## レンダリングパイプライン
+
+1フレームは 5 つのパスで描かれます。重い処理はすべて 320×180 の低解像度で行い、最後に整数倍で拡大します。
+
+```mermaid
+flowchart LR
+  subgraph CPU["CPU（JavaScript）"]
+    S["scene.js<br/>手続き生成アート<br/>G-Buffer 3枚 + 光源24個"]
+    WX["weather.js<br/>雨粒・飛沫・しずく・稲妻<br/>着水 → 波紋インパルス"]
+    FL["点滅グループ<br/>提灯/ネオン/蛍光灯/TV"]
+  end
+  subgraph GPU["GPU（WebGL2 / GLSL ES 3.00）"]
+    L["① LIT<br/>照明・濡れ表現<br/>MRT: 照明済み色 + 放射照度E"]
+    R["② RIPPLE<br/>波動方程式<br/>ピンポン RGBA16F"]
+    RN["③ RAIN<br/>1px の線/点を加算描画"]
+    C["④ COMPOSE<br/>反射・屈折・照らされた雨<br/>霧・グロー・トーンマップ・Bayer"]
+    P["⑤ PRESENT<br/>整数倍拡大 + CRT"]
+  end
+  S --> L
+  FL --> L
+  WX -- インパルス --> R
+  WX -- 頂点 --> RN
+  L --> C
+  R --> C
+  RN --> C
+  C --> P
+```
+
+### 中間バッファ一覧
+
+ページ下のボタン（またはキー `0`〜`8`）で、それぞれの中間結果をそのまま表示できます。
+
+![バッファ一覧](docs/images/buffers.png)
+
+### レイヤーを1枚ずつ積み上げると
+
+![積み上げ](docs/images/steps.png)
+
+---
+
+## 技術解説
+
+### 1. 手続き生成ピクセルアート（`src/scene.js`）
+
+320×180 の `Uint8ClampedArray` に、矩形・線・楕円・ディザ・fbm ノイズといった小さなプリミティブで1ピクセルずつ絵を描きます。`Math.random()` は使わず、整数ハッシュ関数による**決定論的なノイズ**だけで描くので、毎回まったく同じ絵になります（`?seed=` で変えられます）。
+
+描くのは見た目の色だけではありません。同じ描画命令で、シェーダーが使う**3枚の G-Buffer** を同時に書き込みます。
+
+| テクスチャ | R | G | B | A |
+|---|---|---|---|---|
+| `albedo` | 素材色 R | 素材色 G | 素材色 B | – |
+| `emis` | 発光色 R | 発光色 G | 発光色 B | **点滅グループ ID** |
+| `mat` | **水たまり高さ** | 素材タイプ（空/遠景/壁/小物/屋根/ガラス/歩道/車道） | 光沢 | 奥行き（霧） |
+
+描き込みの例：
+
+- 瓦屋根は3pxごとに「ハイライト／中間／影」の段を作り、2行ごとにずらして瓦の重なりを表現
+- 軒下は albedo を直接暗くして**アンビエントオクルージョンを焼き込み**
+- コンクリートの窓の下には、ハッシュで長さを変えた**雨だれの汚れ**
+- 障子には人影、引き戸の奥にはお客の影（発光を弱めて影にする）
+- 遠景のビル群はランダムな幅・高さ＋まばらな窓明かり、電波塔には点滅する航空障害灯
+
+### 2. 照明パス（① LIT）
+
+アルベドに「夜の環境光 + 点光源の合計」を掛け、発光を足します。
+
+```
+E     = ambient + Σ  color_i · intensity_i · flicker_i · (1 − d/radius)²
+lit   = albedo · E  +  emission · flicker_group  +  specular · gloss · wet
+```
+
+- **地面だけ距離の測り方を変える**：路面の画素では、光源の真下の地面ライン `gy` からの縦距離を 2.3 倍に伸ばし、光源の高さも距離に足します。これで光が提灯の真下に**横長の光だまり**として落ちます（ライトビュー `4` で確認できます）。
+- 光源は最大 24 個を uniform 配列で渡し、MRT（`drawBuffers`）で**照明済みの色**と**放射照度 E** を同時に書き出します。E は後段で雨粒や霧を色づけるのに再利用します。
+- `EXT_color_buffer_float` があれば `RGBA16F` で HDR のまま保持。無い環境では `RGBA8` に 1/4 スケールで詰める（`uEnc`）フォールバックを持っています。
+
+**点滅グループ**：発光マップの A チャンネルにグループ ID を入れ、CPU が毎フレーム各グループの明るさを計算して `uFlick[32]` で渡します。提灯は揺らぎ、ネオンはときどき「バチッ」と消え、蛍光灯はまれにちらつき、テレビは明るさが段階的に変わります。**発光している画素と、その光が照らす壁・路面が同じ値で同期**するのがポイントです。
+
+### 3. 濡れた素材
+
+雨が降ると `wet` が 0 → 1 に上がっていき（止むとゆっくり乾く）、次の3つが起こります。
+
+1. **暗くなる**：水膜で拡散反射が減るので、路面は最大 48%、屋根 35%、壁 16% 暗く
+2. **彩度が上がる**：`mix(c, c²·2.2, 0.25·wet)` で色が深くなる
+3. **テカる**：光沢 `mat.B` × wet でスペキュラを足す（瓦屋根・自販機・路面が光る）
+
+![濡れ](docs/images/step_2.png)
+
+### 4. 水たまりが「育つ」（高さ場 × 水位）
+
+路面の高さを次の合成で作っておき、`高さ < 水位` の画素だけを水面にします。
+
+```
+h = fbm(x·0.035, y·0.11)      ← 縦方向を圧縮して遠近感のある形に
+  + sin(π·fy)·0.10            ← 路面中央が高い（甲高）
+  − 側溝の凹み − 2本の轍
+```
+
+水位は `水たまりスライダー × wet` なので、雨が続くと**低い所（側溝・轍）から順に水たまりがつながって広がっていきます**。シェーダーの比較1回で済むので、水たまりの形はピクセル単位でくっきり保たれます。水面の1px外側は「濡れた縁」として一段暗くしています。
+
+![水たまりの成長](docs/images/puddles.png)
+
+### 5. 平面鏡反射と「縦に伸びる光の筋」
+
+**水たまり**は、建物の足元ライン（y=117、路地の中は奥の床 y=95）を軸に上下反転した位置の照明済み画像を参照します。
+
+```
+srcY = line − (y − line) · fore + rippleOffset.y
+color = mix(waterColor, reflection, fresnel)   // 遠い（浅い角度）ほど強く映る
+```
+
+参照先がまた地面だった場合は空の色で置き換えて、鏡の外を映さないようにしています。
+
+**水たまり以外の濡れたアスファルト**では、鏡像位置の周りを**縦方向にだけジッター**した6サンプルを平均し、明るい部分（> 0.6）だけを足します。これで、雨の夜の道路でおなじみの、街灯や提灯の光が縦に長く伸びる筋になります。
+
+![反射](docs/images/step_3.png)
+
+### 6. 波紋：GPU で波動方程式を解く（② RIPPLE）
+
+古典的な 2D 水面アルゴリズムを、`RGBA16F` の2枚のテクスチャで交互に（ピンポン）解いています。
+
+```
+h_next = (h_left + h_right + h_up + h_down) / 2 − h_prev
+h_next *= 0.985   // 減衰
+```
+
+- **縦2倍の解像度**（320×176）で持ち、画面には1行おきに対応させています。シミュレーション上は真円の波が、画面上では**遠近で 2:1 に潰れた楕円**になります。
+- **水たまりの外は高さ0に固定**（固定端境界）。波は水たまりの縁で反射し、陸地には漏れません。
+- 雨粒が水たまりに落ちると CPU がインパルス（位置・半径・強さ）を発行し、1ステップ最大24個を uniform で注入します。画面に描かない細かい雨粒も水面を叩くので、水面は常にざわついています。
+- **ピクセルロック屈折**：高さの勾配を `round()` で整数ピクセル（±2px）に丸めて反射の参照位置をずらします。サブピクセルの補間をしないので、揺らいでもドット絵がにじみません。
+- **等高線リング**：高さ `0.18` の等高線を「自分は閾値より上・4近傍のどれかが下」で1px の輪郭として抽出し、ハイライトにします。波の谷も同様に暗い輪郭に。これでドット絵らしい細い楕円リングになります。
+
+![波紋](docs/images/ripple.gif)
+
+*左：最終画（4倍拡大）　右：波紋シミュレーションの高さ場（赤=山・青=谷）*
+
+### 7. 照らされた雨（③ RAIN + ④ COMPOSE）
+
+雨粒は CPU で動かす数百個のパーティクルで、奥行きの違う3層を持っています。
+
+| 層 | 割合 | 長さ | 速度 | 明るさ | 着地する y |
+|---|---|---|---|---|---|
+| 遠 | 45% | 3–4px | 150px/s | 0.16 | 96–128（歩道・路地） |
+| 中 | 35% | 6–8px | 235px/s | 0.32 | 126–154 |
+| 近 | 20% | 10–15px | 340px/s | 0.55 | 150–184 |
+
+- 風の強さで傾きが変わり、出現位置は傾きから逆算して**着地点が必ず画面内**に来るようにしています。
+- 着地した場所が地面なら**飛沫パーティクル**（重力つき）、水たまりなら**波紋インパルス**を発行します。
+- 軒先・室外機・看板・雨樋からは**大粒のしずく**が周期的に溜まって落ち、大きく跳ねます。
+- 描画は `gl.LINES` / `gl.POINTS` で 320×180 のバッファに 1px で加算描画（R=雨、G=飛沫、B=稲光）。合成時に**その場所の放射照度 E を掛ける**ので、提灯のそばの雨は赤く、ネオンのそばはピンクに、街灯の下は青白く光ります。
+
+![雨](docs/images/step_5.png)
+
+### 8. 稲妻
+
+上から下へのランダムウォークで稲光の折れ線を作り（各区間 18% の確率で1本だけ枝分かれ）、閃光は `1.0 → 0.15 → 0.75 → 指数減衰` の**2回光るカーブ**にしています。閃光の値は環境光・空・雨の明るさに同時に効くので、一瞬だけ街全体が青白く照らされます。
+
+### 9. 霧・ピクセルグロー・トーンマップ・ディザ（④ COMPOSE の後半）
+
+- **霧**：`mat.A`（奥行き）と地表付近の帯で濃さを決め、fbm ノイズでゆっくり流します。霧の色は `ambient + E·0.32` なので**光源のそばの霧はその色に光ります**。濃さは6段階に量子化して Bayer ディザで繋ぎます。
+- **ピクセルグロー**：ブラーを使わず、各光源からの距離のガウス関数を合計して**6段階に量子化**。ぼかしではなく「段々の光の輪」になるので、ドット絵の質感を保ったまま光がにじみます。
+- **トーンマップ**：輝度 0.75 以下はそのまま、それ以上だけをソフトに圧縮。それでも 1 を超えたチャンネルは少しだけ白に逃がして、提灯の色相を保ちます。
+- **5bit Bayer 量子化**：最後に各チャンネルを 32 段階に `floor(c·31 + bayer4)/31` で量子化。グラデーションが Bayer パターンになり、レトロな質感が出ます。
+
+![ディザ](docs/images/dither.png)
+
+### 10. 表示（⑤ PRESENT）
+
+320×180 の最終フレームを `texelFetch` で**整数倍**に拡大します。キャンバスの内部解像度は `floor(表示幅 × devicePixelRatio / 320)` 倍に合わせるので、Retina でもピクセルの大きさが揃います。CRT モードでは走査線とビネットを足します。
+
+### 11. 固定タイムステップと再現性
+
+シミュレーションは 60Hz の固定ステップで進み、雨粒の乱数も種つき（mulberry32）です。そのため `lab.step(n)` で何度やっても同じ画が得られ、README の画像もすべてスクリプトで自動生成しています。
+
+---
+
+## ファイル構成
+
+```
+index.html            UI（日本語/英語切替）・GitHub Pages のエントリ
+src/
+  scene.js            手続き生成アート → G-Buffer 3枚 + 光源 + 点滅グループ
+  shaders.js          5パスの GLSL（LIT / RIPPLE / RAIN / COMPOSE / PRESENT）
+  renderer.js         WebGL2 のテクスチャ・FBO・MRT・描画順
+  weather.js          雨粒3層・飛沫・しずく・稲妻・波紋インパルス
+  main.js             固定タイムステップ・点滅計算・UI・撮影用 API (window.lab)
+tools/
+  capture.mjs         Playwright + Chrome で README 用フレームを自動撮影
+  compose_docs.py     Pillow で並べて PNG / GIF を合成
+docs/images/          README の画像
+```
+
+## ローカルで動かす
+
+ES Modules を使っているので、`file://` ではなく HTTP サーバー経由で開いてください。
+
+```bash
+python3 -m http.server 8765
+```
+
+ブラウザで http://localhost:8765/ を開きます。
+
+README の画像を作り直す場合（Google Chrome が必要）：
+
+```bash
+npm i -D playwright-core
+```
+
+```bash
+node tools/capture.mjs && python3 tools/compose_docs.py
+```
+
+## 動作環境
+
+WebGL2 に対応したブラウザ（Chrome / Edge / Firefox / Safari 15+）。デスクトップ・モバイルどちらでも動きます。`EXT_color_buffer_float` が使えない GPU では、波紋シミュレーションだけ自動で無効になります。
+
+## ライセンス
+
+MIT License。
+雨のピクセルアート表現というテーマは [dominonotesexpert/pixel-rainy-alley](https://github.com/dominonotesexpert/pixel-rainy-alley) から着想を得ていますが、絵・コード・パイプラインはすべて新しく作り直しています。
