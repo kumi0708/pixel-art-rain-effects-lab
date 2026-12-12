@@ -121,7 +121,7 @@ save_gif(fr, OUT / "ripple.gif", 40)
 up(load("lightning"), 3).save(OUT / "lightning.png")
 
 # 8) ディザ比較（看板と店頭まわりを 6 倍）
-box = (76, 72, 156, 122)
+box = (6, 72, 86, 122)
 a = label(up(load("dither_off").crop(box), 6), "DITHER OFF")
 b = label(up(load("dither_on").crop(box), 6), "5-BIT BAYER ON")
 grid([a, b], 2).save(OUT / "dither.png")
