@@ -154,7 +154,7 @@ $('wipeOn').addEventListener('change', (e) => { state.wipeOn = e.target.checked;
 $('pause').addEventListener('click', () => { state.paused = !state.paused; $('pause').classList.toggle('on', state.paused); });
 $('shot').addEventListener('click', () => {
   const a = document.createElement('a');
-  a.download = `rain-alley-${Date.now()}.png`;
+  a.download = `rain-konbini-${Date.now()}.png`;
   a.href = snapshot(4);
   a.click();
 });

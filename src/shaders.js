@@ -121,7 +121,7 @@ void main() {
     spec += L * a * a;
   }
   vec3 lit = alb * E;
-  // 濡れた面のスペキュラ（瓦屋根・自販機・路面がテカる）
+  // 濡れた面のスペキュラ（自販機・看板・路面がテカる）
   lit += spec * m.b * wet * 1.8;
 
   if (sky) lit = alb * (0.9 + uFlash * 2.2);
@@ -285,12 +285,13 @@ void main() {
   // --- 霧：奥行き(mat.A)と地表付近で濃く、光源の色を帯びる ---
   if (uFogOn == 1) {
     float n = fbm(vec2(P.x * 0.035 + uTime * 0.04, P.y * 0.09));
-    float gm = exp(-pow((P.y - 114.0) / 14.0, 2.0)) * 0.45;
+    float gm = exp(-pow((P.y - 114.0) / 14.0, 2.0)) * 0.32;
     float amt = clamp(m.a * 0.55 + gm, 0.0, 0.85) * (0.45 + 0.75 * n);
     if (sky) amt *= 0.35;
     if (dry) amt *= 0.5;
     amt = floor(amt * 6.0 + b) / 6.0 * 0.45;   // 段階化＋ディザ
-    vec3 fogC = vec3(0.10, 0.12, 0.22) + E * 0.32;
+    // 強い光源（店頭など）の近くで霧が白く飛ばないよう E をソフトに飽和させる
+    vec3 fogC = vec3(0.10, 0.12, 0.22) + E / (1.0 + E) * 0.34;
     col = mix(col, fogC, amt);
   }
 

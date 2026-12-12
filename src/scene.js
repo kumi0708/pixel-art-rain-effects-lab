@@ -1,5 +1,5 @@
 // =====================================================================
-//  scene.js — 手続き生成ピクセルアート「雨夜の横丁」
+//  scene.js — 手続き生成ピクセルアート「雨夜のコンビニ」
 //  画像ファイルは一切使わず、320x180 の G-Buffer をコードで描き起こす。
 //    albedo : 昼光下の素材色（ライティング前の地の色）
 //    emis   : RGB = 発光色, A = 点滅グループID（0 = 発光なし）
@@ -10,7 +10,7 @@
 export const W = 320;
 export const H = 180;
 export const BASE = 118; // 建物の足元ライン（＝歩道の上端）
-export const ALLEY_FLOOR = 95; // 路地の奥の床ライン（路地内反射の鏡面ライン）
+export const ALLEY_FLOOR = 95; // 足元ラインより上の地面用の鏡面ライン（このシーンでは未使用）
 
 // 素材タイプ（mat.G）
 export const T = {
@@ -54,16 +54,38 @@ const C = (hex) => {
 const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 const mul = (a, k) => [a[0] * k, a[1] * k, a[2] * k];
 
-// 3x5 ピクセルフォント（ネオン看板用）
+// 3x5 ピクセルフォント（看板用）
 const FONT = {
-  B: ['110', '101', '110', '101', '110'],
   A: ['010', '101', '111', '101', '101'],
-  R: ['110', '101', '110', '101', '101'],
+  C: ['111', '100', '100', '100', '111'],
+  E: ['111', '100', '110', '100', '111'],
+  F: ['111', '100', '110', '100', '100'],
+  H: ['101', '101', '111', '101', '101'],
+  I: ['111', '010', '010', '010', '111'],
+  L: ['100', '100', '100', '100', '111'],
+  M: ['101', '111', '111', '101', '101'],
+  N: ['101', '111', '111', '111', '101'],
   O: ['111', '101', '101', '101', '111'],
   P: ['110', '101', '110', '100', '100'],
-  E: ['111', '100', '110', '100', '111'],
-  N: ['101', '111', '111', '111', '101'],
+  R: ['110', '101', '110', '101', '101'],
+  S: ['111', '100', '111', '001', '111'],
+  T: ['111', '010', '010', '010', '010'],
+  2: ['111', '001', '111', '100', '111'],
+  4: ['101', '101', '111', '001', '001'],
 };
+
+// 星マーク（コンビニのロゴ）
+const STAR = [
+  '....x....',
+  '...xxx...',
+  '...xxx...',
+  'xxxxxxxxx',
+  '.xxxxxxx.',
+  '..xxxxx..',
+  '..xxxxx..',
+  '.xxx.xxx.',
+  '.xx...xx.',
+];
 
 export function buildScene(seed = 7) {
   const albedo = new Uint8ClampedArray(W * H * 4);
@@ -89,16 +111,6 @@ export function buildScene(seed = 7) {
   const rect = (x, y, w, h, c, t = null, g = null, d = null) => {
     for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) px(i, j, c, t, g, d);
   };
-  // 2色を Bayer 閾値でディザ合成
-  const dith = (x, y, a, b, t) => (t > bayer(x, y) ? b : a);
-  // パレットを fbm で塗るテクスチャ塗り
-  const noisy = (x, y, w, h, pal, sc, s, t = null, g = null, d = null) => {
-    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) {
-      const n = fbm(i * sc, j * sc, s, 3) * 0.85 + hash(i, j, s + 3) * 0.15;
-      const k = Math.min(pal.length - 1, Math.floor(n * pal.length * 1.0 + bayer(i, j) * 0.6 - 0.3 + 0.0));
-      px(i, j, pal[Math.max(0, k)], t, g, d);
-    }
-  };
   const setEmis = (x, y, c, grp, k = 1) => {
     x |= 0; y |= 0;
     if (!inb(x, y)) return;
@@ -109,6 +121,11 @@ export function buildScene(seed = 7) {
     for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) setEmis(i, j, c, grp, k);
   };
   const setMatR = (x, y, v) => { if (inb(x, y)) mat[(y * W + x) * 4] = v; };
+  const darken = (x, y, f) => {
+    if (!inb(x, y)) return;
+    const i = (y * W + x) * 4;
+    albedo[i] *= f; albedo[i + 1] *= f; albedo[i + 2] *= f;
+  };
   const line = (x0, y0, x1, y1, c, t = null, g = null, d = null) => {
     x0 |= 0; y0 |= 0; x1 |= 0; y1 |= 0;
     const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0);
@@ -148,436 +165,391 @@ export function buildScene(seed = 7) {
     for (let j = 0; j < 5; j++) for (let i = 0; i < 3; i++)
       if (g[j][i] === '1') for (let b = 0; b < s; b++) for (let a = 0; a < s; a++) fn(x + i * s + a, y + j * s + b);
   };
+  const text = (str, x, y, s, fn) => [...str].forEach((ch, k) => { if (FONT[ch]) glyph(ch, x + k * 4 * s, y, s, fn); });
 
   // ==================================================================
-  // 1) 夜空：グラデーション + 雲（ディザ）
+  // 1) 夜空：街明かりで地平線側が赤紫に染まる + 下から照らされた雲
   // ==================================================================
-  const skyTop = C('#0a1030'), skyMid = C('#1a2350'), skyLow = C('#3a3266');
+  const skyTop = C('#0a0e2a'), skyMid = C('#1e2048'), skyLow = C('#4e3460');
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const t = Math.min(1, y / 105);
-    let c = t < 0.55 ? mixc(skyTop, skyMid, t / 0.55) : mixc(skyMid, skyLow, (t - 0.55) / 0.45);
-    // 雲：横長の fbm を閾値で2段階に
-    const n = fbm(x * 0.022, y * 0.07, seed + 11, 5);
-    const band = n + (y < 60 ? 0.05 : -0.05);
-    if (band > 0.56) c = mixc(c, C('#4a4f86'), band > 0.63 ? 0.55 : (bayer(x, y) < 0.5 ? 0.3 : 0.15));
-    if (band > 0.66) c = mixc(c, C('#6a6aa6'), 0.35);
+    const t = Math.min(1, y / 90);
+    let c = t < 0.5 ? mixc(skyTop, skyMid, t / 0.5) : mixc(skyMid, skyLow, (t - 0.5) / 0.5);
+    const n = fbm(x * 0.02, y * 0.075, seed + 11, 5);
+    const band = n + (y < 50 ? 0.05 : -0.03);
+    // 雲の下面ほど街の光を受けて暖色に
+    const under = Math.min(1, y / 60);
+    if (band > 0.55) c = mixc(c, mixc(C('#3e3e78'), C('#6a4a78'), under), band > 0.62 ? 0.6 : (bayer(x, y) < 0.5 ? 0.35 : 0.18));
+    if (band > 0.66) c = mixc(c, mixc(C('#5a5a96'), C('#8a6080'), under), 0.4);
     px(x, y, c, T.SKY, 0, 255);
   }
-  // 雲間の星（ごく少数）
-  const starG = group(MODE.CANDLE);
-  for (let k = 0; k < 26; k++) {
-    const x = Math.floor(hash(k, 1, seed) * W), y = Math.floor(hash(k, 2, seed) * 40);
-    if (fbm(x * 0.022, y * 0.07, seed + 11, 5) < 0.5) { px(x, y, C('#c8d0ff'), T.SKY, 0, 255); setEmis(x, y, C('#9aa6ff'), starG, 0.5); }
-  }
 
   // ==================================================================
-  // 2) 遠景のビル群シルエット（窓明かりつき）
+  // 2) 遠景の高層ビル群（窓明かり・航空障害灯つき）
   // ==================================================================
   const twinkle = group(MODE.CANDLE);
+  const officeFar = group(MODE.FLUOR);
   const blinkRed = group(MODE.BLINK, 0);
-  let fx = 0;
-  while (fx < W) {
-    const bw = 10 + Math.floor(hash(fx, 7, seed) * 22);
-    const top = 44 + Math.floor(hash(fx, 9, seed) * 30);
-    const base = mixc(C('#1b2142'), C('#232a50'), hash(fx, 5, seed));
+  const blinkRed2 = group(MODE.BLINK, 0.007);
+  let fx = 60;
+  while (fx < 250) {
+    const bw = 12 + Math.floor(hash(fx, 7, seed) * 20);
+    const top = 26 + Math.floor(hash(fx, 9, seed) * 30);
+    const base = mixc(C('#1a2040'), C('#262c54'), hash(fx, 5, seed));
+    const grid = hash(fx, 11, seed) < 0.5; // 格子状のオフィス窓か、まばらな住宅窓か
     for (let y = top; y < BASE; y++) for (let x = fx; x < fx + bw && x < W; x++) {
       px(x, y, mul(base, 1 + (x === fx ? 0.15 : 0)), T.FAR, 20, 235);
-      if ((x - fx) % 3 === 1 && (y - top) % 4 === 2 && hash(x, y, seed + 4) < 0.28) {
+      if (grid) {
+        if ((x - fx) % 3 !== 0 && (y - top) % 4 === 2 && hash(x >> 2, y, seed + 6) < 0.55) {
+          px(x, y, C('#6a8ab0'), T.FAR, 20, 235); setEmis(x, y, C('#a8d0ff'), officeFar, 0.45);
+        }
+      } else if ((x - fx) % 3 === 1 && (y - top) % 4 === 2 && hash(x, y, seed + 4) < 0.3) {
         const wc = hash(x, y, 9) < 0.7 ? C('#ffcf8a') : C('#9fd8ff');
-        px(x, y, mul(wc, 0.5), T.FAR, 20, 235);
-        setEmis(x, y, wc, twinkle, 0.55);
+        px(x, y, mul(wc, 0.5), T.FAR, 20, 235); setEmis(x, y, wc, twinkle, 0.55);
       }
     }
     fx += bw + (hash(fx, 3, seed) < 0.3 ? 2 : 0);
   }
-  // 電波塔と航空障害灯
-  for (let y = 22; y < 60; y++) { const hw = Math.floor((y - 22) / 9); rect(118 - hw, y, 1 + hw * 2, 1, C('#262c52'), T.FAR, 20, 240); }
-  rect(118, 18, 1, 4, C('#262c52'), T.FAR, 20, 240);
-  px(118, 17, C('#ff4040'), T.FAR, 0, 240); setEmis(118, 17, C('#ff3030'), blinkRed);
-  light(118, 17, C('#ff3030'), 10, 0.6, blinkRed, 17);
-
-  // ==================================================================
-  // 3) 右側の背景：木立・板塀・自転車置き場
-  // ==================================================================
-  for (let y = 58; y < 104; y++) for (let x = 258; x < W; x++) {
-    const n = fbm(x * 0.09, y * 0.12, seed + 21, 4);
-    const r = (x - 292) * (x - 292) / 900 + (y - 80) * (y - 80) / 500;
-    if (n + 0.45 - r * 0.45 > 0.62) {
-      const sh = fbm(x * 0.2, y * 0.2, seed + 22, 2);
-      px(x, y, sh > 0.55 ? C('#2f4a3a') : sh > 0.45 ? C('#253b30') : C('#1a2b24'), T.PROP, 40, 150);
+  // 超高層タワー（先端に障害灯）
+  for (let y = 12; y < BASE; y++) {
+    const hw = y < 20 ? 3 : 7;
+    for (let x = 150 - hw; x <= 150 + hw; x++) {
+      let c = x === 150 - hw ? C('#303a66') : C('#222a4e');
+      px(x, y, c, T.FAR, 30, 240);
+      if (y > 22 && (y % 3 === 0) && x > 150 - hw && x < 150 + hw && hash(x, y, 77) < 0.6) {
+        px(x, y, C('#7a9ac0'), T.FAR, 30, 240); setEmis(x, y, C('#b0d8ff'), officeFar, 0.4);
+      }
     }
   }
-  // 板塀
-  for (let x = 258; x < W; x++) for (let y = 96; y < BASE; y++) {
-    const plank = (x - 258) % 5;
-    let c = plank === 0 ? C('#3a2c26') : C('#5a463a');
-    if (y === 96 || y === 97) c = C('#6c5646');
-    c = mul(c, 0.9 + hash(x, y, 3) * 0.15);
-    px(x, y, c, T.WALL, 60, 120);
-  }
+  rect(150, 5, 1, 7, C('#303a66'), T.FAR, 20, 240);
+  px(150, 4, C('#ff4040'), T.FAR, 0, 240); setEmis(150, 4, C('#ff3030'), blinkRed);
+  light(150, 4, C('#ff3030'), 9, 0.6, blinkRed, 4);
+  px(96, 30, C('#ff4040'), T.FAR, 0, 240); setEmis(96, 30, C('#ff3030'), blinkRed2);
 
   // ==================================================================
-  // 4) 路地（奥行きのある細道）x 150..178
+  // 3) 左の雑居ビル（6階建て・縦型ネオン看板・階段口）x 0..70
   // ==================================================================
-  const AL = 150, AR = 178;
-  const alleyLan = group(MODE.LANTERN);
-  for (let y = 26; y < BASE; y++) for (let x = AL; x < AR; x++) {
-    // 奥へ向かって左右の壁が狭まる簡易パース
-    const depthT = Math.max(0, Math.min(1, (BASE - y) / (BASE - ALLEY_FLOOR)));
-    const lw = AL + 7 * depthT, rw = AR - 7 * depthT;
-    if (y >= ALLEY_FLOOR) {
-      if (x < lw || x >= rw) {
-        px(x, y, mul(C('#3a3442'), 0.8 + 0.2 * (1 - depthT)), T.WALL, 40, 150 + depthT * 60);
-      } else {
-        // 床石：遠いほど目地が詰まる
-        const row = Math.floor(Math.pow(y - ALLEY_FLOOR + 1, 0.7));
-        const col = Math.floor((x - lw) / (2 + (1 - depthT) * 5) + row * 0.5);
-        const g = (col + row) % 2 ? C('#4c4a52') : C('#57555e');
-        px(x, y, mul(g, 0.75 + 0.25 * (1 - depthT)), T.WALK, 140, 150 + depthT * 80);
-        setMatR(x, y, 70 + fbm(x * 0.3, y * 0.4, seed + 61, 2) * 140);
-      }
-    } else if (x < AL + 7 || x >= AR - 7) {
-      // 路地の側壁（奥に向かう窓が並ぶ）
-      const c = x < AL + 7 ? C('#2e2a38') : C('#363042');
-      px(x, y, c, T.WALL, 40, 190);
-      if ((y % 12 === 4 || y % 12 === 5) && (x === AL + 3 || x === AR - 4) && y > 40) {
-        px(x, y, C('#ffd59a'), T.WALL, 40, 190); setEmis(x, y, C('#ffb860'), alleyLan, 0.6);
-      }
-    } else if (y >= 60) {
-      // 奥の突き当たりの建物
-      px(x, y, C('#2a2636'), T.WALL, 40, 215);
-    }
-  }
-  // 奥の勝手口の灯り
-  rect(160, 84, 7, 11, C('#f0c88a'), T.WALL, 40, 215); emitRect(160, 84, 7, 11, C('#ffaa55'), alleyLan, 0.75);
-  rect(161, 85, 2, 10, C('#c08850'), T.WALL, 40, 215);
-  light(163, 89, C('#ffa050'), 26, 0.8, alleyLan, 97);
-  // 路地に渡した提灯の列（奥ほど小さい）
-  const strand = group(MODE.LANTERN);
-  [[156, 62, 2], [172, 66, 2], [158, 74, 1], [169, 77, 1], [162, 81, 1]].forEach(([x, y, s]) => {
-    rect(x, y, s + 1, s + 2, C('#ff8a5a'), T.PROP, 80, 200);
-    emitRect(x, y, s + 1, s + 2, C('#ff7040'), strand, 0.9);
-  });
-  wire(AL + 2, 58, AR - 2, 63, 4, C('#141418'));
-  wire(AL + 4, 71, AR - 4, 74, 3, C('#141418'));
-  light(164, 70, C('#ff7a40'), 22, 0.55, strand, 97);
-
-  // ==================================================================
-  // 5) 左端：隣の建物と縦型看板
-  // ==================================================================
-  for (let y = 8; y < BASE; y++) for (let x = 0; x < 38; x++) {
-    let c = (y % 4 === 0) ? C('#253140') : C('#2f3d50'); // 横張りサイディング
-    c = mul(c, 0.92 + fbm(x * 0.3, y * 0.1, seed + 31, 2) * 0.18);
+  const LB = 70;
+  for (let y = 0; y < BASE; y++) for (let x = 0; x < LB; x++) {
+    // 2x4 の小口タイル
+    const brick = (y % 3 === 2) || ((x + ((y / 3 | 0) % 2) * 2) % 5 === 0);
+    let c = brick ? C('#2c2834') : C('#423a48');
+    c = mul(c, 0.92 + fbm(x * 0.3, y * 0.1, seed + 31, 2) * 0.16);
     px(x, y, c, T.WALL, 70, 70);
   }
-  rect(0, 6, 40, 2, C('#1a222e'), T.ROOF, 160, 70);
-  // 2階の窓（青白い蛍光灯）
-  const leftWin = group(MODE.FLUOR);
-  rect(4, 28, 16, 18, C('#151b26'), T.WALL, 70, 70);
-  rect(5, 29, 14, 16, C('#bfe0f0'), T.GLASS, 220, 70); emitRect(5, 29, 14, 16, C('#9ad4ff'), leftWin, 0.55);
-  rect(11, 29, 1, 16, C('#2a3a48'), T.WALL, 70, 70); rect(5, 36, 14, 1, C('#2a3a48'), T.WALL, 70, 70);
-  rect(5, 29, 6, 7, C('#7a9cb0'), T.GLASS, 220, 70); // ブラインド半分
-  light(12, 37, C('#9ad4ff'), 26, 0.5, leftWin, BASE + 4);
-  // 縦型の行灯看板（白地に赤い文字ブロック）
-  const signG = group(MODE.STEADY);
-  rect(18, 50, 12, 46, C('#20202a'), T.PROP, 120, 60);
-  rect(19, 51, 10, 44, C('#f4ecdc'), T.PROP, 120, 60); emitRect(19, 51, 10, 44, C('#fff0d8'), signG, 0.8);
-  for (let k = 0; k < 4; k++) {
-    for (let j = 0; j < 7; j++) for (let i = 0; i < 6; i++) {
-      const sym = i < 3 ? i : 5 - i;
-      if (hash(sym + k * 13, j, seed + 41) < 0.48 || (j === 3 && i > 0 && i < 5)) {
-        const xx = 21 + i, yy = 54 + k * 10 + j;
-        px(xx, yy, C('#c02028'), T.PROP, 120, 60); setEmis(xx, yy, C('#ff3030'), signG, 0.7);
-      }
-    }
-  }
-  rect(23, 46, 2, 4, C('#20202a'), T.PROP, 120, 60);
-  light(24, 72, C('#ffe8cc'), 34, 0.6, signG, BASE + 4);
-
-  // ==================================================================
-  // 6) 居酒屋（2階建て木造）x 40..150
-  // ==================================================================
-  const IL = 40, IR = 150;
-  // 2階壁：縦板張り
-  for (let y = 20; y < 64; y++) for (let x = IL; x < IR; x++) {
-    let c = (x - IL) % 4 === 0 ? C('#3a271f') : C('#5a3d2c');
-    c = mul(c, 0.85 + fbm(x * 0.5, y * 0.08, seed + 51, 3) * 0.3);
-    px(x, y, c, T.WALL, 50, 50);
-  }
-  // 大屋根（瓦）
-  for (let y = 9; y < 21; y++) {
-    const inset = Math.max(0, 11 - y) ; // 上ほど狭い
-    for (let x = IL - 6 + inset; x < IR + 6 - inset; x++) {
-      const r = (y - 9) % 3;
-      let c = r === 0 ? C('#5a6680') : r === 1 ? C('#3a4358') : C('#262c3c');
-      if ((x + (Math.floor((y - 9) / 3) % 2) * 2) % 4 === 0) c = mul(c, 0.8);
-      px(x, y, c, T.ROOF, 210, 50);
-    }
-  }
-  rect(IL - 7, 8, IR - IL + 14, 1, C('#1c2030'), T.ROOF, 210, 50);
-  rect(IL - 6, 20, IR - IL + 12, 1, C('#141822'), T.ROOF, 210, 50);
-  // 2階の障子窓（片方に人影）
-  const winG1 = group(MODE.CANDLE), winG2 = group(MODE.CANDLE);
-  const shoji = (x0, y0, w, h, grp, silhouette) => {
-    rect(x0 - 2, y0 - 2, w + 4, h + 4, C('#22160f'), T.WALL, 50, 50);
-    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
-      const latt = (x - x0) % 6 === 5 || (y - y0) % 7 === 6;
-      if (latt) { px(x, y, C('#6b4a2e'), T.WALL, 50, 50); setEmis(x, y, C('#ff9a40'), grp, 0.15); }
-      else {
-        px(x, y, C('#efdcae'), T.GLASS, 80, 50);
-        const vig = 1 - 0.35 * Math.hypot((x - x0 - w / 2) / w, (y - y0 - h / 2) / h);
-        setEmis(x, y, C('#ffb860'), grp, 0.95 * vig);
-      }
-    }
-    if (silhouette) {
-      ellipse(x0 + 9, y0 + 8, 3, 3, (x, y) => { px(x, y, C('#6a4a34'), T.GLASS, 80, 50); setEmis(x, y, C('#a85a20'), grp, 0.35); });
-      for (let y = y0 + 11; y < y0 + h; y++) for (let x = x0 + 4; x < x0 + 15; x++) {
-        if (Math.abs(x - x0 - 9.5) < 2 + (y - y0 - 11) * 0.7) { px(x, y, C('#6a4a34'), T.GLASS, 80, 50); setEmis(x, y, C('#a85a20'), grp, 0.35); }
+  for (const fy of [26, 54, 82]) rect(0, fy, LB, 2, C('#5a5262'), T.WALL, 90, 70); // 各階の水切り
+  const leftWarm = group(MODE.CANDLE), leftCool = group(MODE.FLUOR);
+  const lwin = (x0, y0, kind) => {
+    rect(x0 - 1, y0 - 1, 18, 16, C('#18161e'), T.WALL, 90, 70);
+    for (let y = y0; y < y0 + 14; y++) for (let x = x0; x < x0 + 16; x++) {
+      if (x === x0 + 8) { px(x, y, C('#2a2832'), T.WALL, 90, 70); continue; }
+      if (kind === 0) px(x, y, (y - y0) % 2 ? C('#262c40') : C('#30384e'), T.GLASS, 230, 70);
+      else if (kind === 1) {
+        const curtain = x < x0 + 3 || x > x0 + 12;
+        px(x, y, curtain ? C('#a86040') : C('#f0d0a0'), T.GLASS, 230, 70);
+        setEmis(x, y, curtain ? C('#a04a20') : C('#ffb868'), leftWarm, curtain ? 0.45 : 0.85);
+      } else {
+        const blind = (y - y0) % 3 === 0;
+        px(x, y, blind ? C('#8aa8c0') : C('#d0ecff'), T.GLASS, 230, 70);
+        setEmis(x, y, C('#a8dcff'), leftCool, blind ? 0.4 : 0.7);
       }
     }
   };
-  shoji(54, 30, 30, 22, winG1, true);
-  shoji(106, 30, 30, 22, winG2, false);
-  light(69, 41, C('#ffb060'), 40, 0.7, winG1, BASE + 2);
-  light(121, 41, C('#ffb060'), 40, 0.7, winG2, BASE + 2);
-  // 手すり
-  for (let x = IL + 4; x < IR - 4; x++) {
-    px(x, 56, C('#2c1d15'), T.WALL, 60, 48);
-    if ((x - IL) % 5 === 0) rect(x, 57, 1, 5, C('#2c1d15'), T.WALL, 60, 48);
-  }
-  rect(IL + 4, 62, IR - IL - 8, 1, C('#2c1d15'), T.WALL, 60, 48);
-  // 鉢植え（手すり上）
-  ellipse(132, 52, 3, 2, (x, y) => px(x, y, C('#3c6a3a'), T.PROP, 60, 48));
-  rect(130, 54, 5, 2, C('#8a4a30'), T.PROP, 60, 48);
-  // 下屋（ひさし瓦）
-  for (let y = 63; y < 73; y++) {
-    const ext = Math.floor((y - 63) / 2);
-    for (let x = IL - 3 - ext; x < IR + 3 + ext; x++) {
-      const r = (y - 63) % 3;
-      let c = r === 0 ? C('#626e88') : r === 1 ? C('#404a60') : C('#2a3142');
-      if ((x + ((y - 63) / 3 | 0) * 2) % 4 === 0) c = mul(c, 0.82);
-      px(x, y, c, T.ROOF, 220, 46);
-    }
-  }
-  rect(IL - 8, 73, IR - IL + 16, 1, C('#151821'), T.ROOF, 220, 46);
-  // 1階：柱・腰板
-  for (let y = 74; y < BASE; y++) for (let x = IL; x < IR; x++) {
-    let c = y > 106 ? C('#3e2a20') : C('#4e3628');
-    if ((x - IL) % 6 === 0 && y > 106) c = C('#2e1e17');
-    c = mul(c, 0.88 + fbm(x * 0.4, y * 0.2, seed + 52, 2) * 0.24);
-    px(x, y, c, T.WALL, 60, 45);
-  }
-  // 軒下の陰（AO を albedo に焼き込む）
-  for (let x = IL; x < IR; x++) for (let k = 0; k < 4; k++) {
-    const i = ((74 + k) * W + x) * 4;
-    const f = 0.55 + k * 0.12;
-    albedo[i] *= f; albedo[i + 1] *= f; albedo[i + 2] *= f;
-  }
-  rect(IL, 74, 3, BASE - 74, C('#2a1b14'), T.WALL, 60, 45);
-  rect(IR - 3, 74, 3, BASE - 74, C('#2a1b14'), T.WALL, 60, 45);
-  // 左の格子窓（暖かい店内光）
-  const shopG = group(MODE.CANDLE);
-  rect(46, 80, 30, 26, C('#22160f'), T.WALL, 60, 45);
-  for (let y = 81; y < 105; y++) for (let x = 47; x < 75; x++) {
-    if ((x - 47) % 3 === 2) { px(x, y, C('#3a2618'), T.WALL, 60, 45); }
-    else {
-      const inside = y > 96 ? C('#c88850') : C('#f4c890');
-      px(x, y, inside, T.GLASS, 120, 45);
-      setEmis(x, y, y > 96 ? C('#d07030') : C('#ffb060'), shopG, 0.9 - (y - 81) * 0.012);
-    }
-  }
-  light(61, 93, C('#ffa050'), 42, 0.75, shopG, BASE + 2);
-  // 暖簾（藍染め・3枚・中央に白い紋）
-  const DX = 82, DW = 34;
-  rect(DX - 1, 76, DW + 2, 2, C('#2a1a12'), T.WALL, 60, 45); // 暖簾竿
-  for (let y = 78; y < 96; y++) for (let x = DX; x < DX + DW; x++) {
-    if ((x - DX) % 12 === 11 && y > 82) continue; // スリット
-    const wave = Math.sin(x * 0.7) * 0.06;
-    let c = mul(C('#24365e'), 0.9 + wave + (y > 93 ? -0.15 : 0));
-    px(x, y, c, T.PROP, 40, 44);
-  }
-  ellipse(DX + 17, 86, 5, 5, (x, y, v) => { if (v > 0.45) px(x, y, C('#e8e2d0'), T.PROP, 40, 44); });
-  ellipse(DX + 17, 86, 2, 2, (x, y) => px(x, y, C('#e8e2d0'), T.PROP, 40, 44));
-  [DX + 5, DX + 29].forEach((cx) => { rect(cx - 1, 84, 3, 1, C('#d0cabc'), T.PROP, 40, 44); rect(cx, 83, 1, 6, C('#d0cabc'), T.PROP, 40, 44); });
-  // 暖簾の下：格子の引き戸 + 店内の灯り
-  const doorG = group(MODE.CANDLE);
-  for (let y = 96; y < BASE; y++) for (let x = DX; x < DX + DW; x++) {
-    const bar = (x - DX) % 4 === 0 || y === 106;
-    if (bar) px(x, y, C('#3a2618'), T.WALL, 60, 45);
-    else { px(x, y, C('#f6d49c'), T.GLASS, 120, 45); setEmis(x, y, C('#ffbe6a'), doorG, 1.0); }
-  }
-  // 店内のお客の影
-  [[DX + 8, 99], [DX + 23, 100]].forEach(([cx, cy]) => {
-    for (let y = cy; y < BASE; y++) for (let x = cx - 3; x <= cx + 3; x++) {
-      if ((x - DX) % 4 === 0 || y === 106) continue;
-      const head = (x - cx) ** 2 + (y - cy - 2) ** 2 < 6;
-      const body = y > cy + 4 && Math.abs(x - cx) < 3 + (y - cy - 4) * 0.4;
-      if (head || body) { px(x, y, C('#8a5a38'), T.GLASS, 120, 45); setEmis(x, y, C('#b06428'), doorG, 0.45); }
-    }
-  });
-  light(DX + 17, 104, C('#ffb060'), 52, 1.0, doorG, BASE + 3);
-  // 右側：品書きの木札と小窓
-  rect(120, 80, 6, 28, C('#a07850'), T.PROP, 60, 44);
-  for (let k = 0; k < 6; k++) rect(122, 83 + k * 4, 2, 2, C('#2a1810'), T.PROP, 60, 44);
-  rect(129, 84, 16, 18, C('#22160f'), T.WALL, 60, 45);
-  for (let y = 85; y < 101; y++) for (let x = 130; x < 144; x++) {
-    if ((x - 130) % 5 === 4 || y === 92) px(x, y, C('#3a2618'), T.WALL, 60, 45);
-    else { px(x, y, C('#f0c890'), T.GLASS, 120, 45); setEmis(x, y, C('#ffaa58'), shopG, 0.85); }
-  }
-  // 赤提灯（2つ）
-  const lantern = (cx, top, grp) => {
-    rect(cx, 73, 1, top - 73, C('#1a1210'), T.PROP, 80, 40);
-    rect(cx - 2, top, 5, 1, C('#141010'), T.PROP, 80, 40);
-    const h = 15;
-    for (let j = 0; j < h; j++) {
-      const t = (j + 0.5) / h;
-      const hw = Math.round(2 + 3.2 * Math.sin(Math.PI * t));
-      for (let i = -hw; i <= hw; i++) {
-        const rib = j % 2 === 1;
-        const shade = 1 - Math.abs(i) / (hw + 1) * 0.55;
-        let c = mul(rib ? C('#a8281c') : C('#e04a30'), 0.7 + shade * 0.3);
-        let e = mul(C('#ff5a28'), shade * (rib ? 0.7 : 1));
-        if (i === 0 && j > 3 && j < h - 3 && j % 3 !== 0) { c = C('#2a0e0a'); e = mul(C('#601808'), 0.4); }
-        px(cx + i, top + 1 + j, c, T.PROP, 90, 40);
-        setEmis(cx + i, top + 1 + j, e, grp, 1);
-      }
-    }
-    rect(cx - 2, top + h + 1, 5, 1, C('#141010'), T.PROP, 80, 40);
-    rect(cx, top + h + 2, 1, 2, C('#c8a040'), T.PROP, 80, 40); // 房
-    light(cx, top + 8, C('#ff5a2c'), 50, 1.25, grp, BASE + 7);
-  };
-  lantern(77, 76, group(MODE.LANTERN));
-  lantern(124, 76, group(MODE.LANTERN));
-
-  // ==================================================================
-  // 7) 右の建物（3階建てコンクリ・ネオン看板・シャッター）x 178..262
-  // ==================================================================
-  const RL = 178, RR = 262;
-  for (let y = 26; y < BASE; y++) for (let x = RL; x < RR; x++) {
-    let c = mixc(C('#545a6a'), C('#626878'), fbm(x * 0.15, y * 0.05, seed + 71, 3));
-    if (y === 56 || y === 86) c = C('#3c414e');
-    if (y === 57 || y === 87) c = C('#727888');
-    px(x, y, mul(c, 0.94 + hash(x, y, 5) * 0.1), T.WALL, 60, 55);
-  }
-  rect(RL - 1, 22, RR - RL + 2, 4, C('#3a3f4c'), T.ROOF, 140, 55);
-  rect(RL - 1, 22, RR - RL + 2, 1, C('#7a8090'), T.ROOF, 140, 55);
-  // 屋上の給水タンクとアンテナ
-  for (let y = 10; y < 22; y++) for (let x = 236; x < 252; x++) {
-    const shade = 1 - Math.abs(x - 241) / 14;
-    let c = mul(C('#8a909e'), 0.6 + shade * 0.5);
-    if (y === 13 || y === 18) c = mul(c, 0.7);
-    px(x, y, c, T.ROOF, 170, 56);
-  }
-  rect(238, 9, 12, 1, C('#5a606c'), T.ROOF, 170, 56);
-  line(200, 22, 200, 6, C('#2a2e38'), T.PROP, 100, 56);
-  line(196, 9, 204, 9, C('#2a2e38'), T.PROP, 100, 56); line(197, 13, 203, 13, C('#2a2e38'), T.PROP, 100, 56);
-  // 窓 helper（サッシ + ガラス + 室内光）
-  const winBox = (x0, y0, w, h, kind, grp) => {
-    rect(x0 - 1, y0 - 1, w + 2, h + 2, C('#2a2e38'), T.WALL, 90, 55);
-    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
-      const mullion = x === x0 + (w >> 1);
-      if (mullion) { px(x, y, C('#3a3e48'), T.WALL, 90, 55); continue; }
-      if (kind === 'dark') {
-        const blind = (y - y0) % 2 === 0;
-        px(x, y, blind ? C('#3a4258') : C('#283046'), T.GLASS, 230, 55);
-      } else if (kind === 'warm') {
-        const curtain = (x - x0) < 4 || (x - x0) > w - 5;
-        px(x, y, curtain ? C('#b0603a') : C('#f2d2a0'), T.GLASS, 230, 55);
-        setEmis(x, y, curtain ? C('#a04a20') : C('#ffb868'), grp, curtain ? 0.5 : 0.9);
-      } else if (kind === 'tv') {
-        const glow = 1 - Math.hypot(x - x0 - w * 0.7, y - y0 - h * 0.7) / 22;
-        px(x, y, C('#8ab0e0'), T.GLASS, 230, 55);
-        setEmis(x, y, C('#5a9aff'), grp, Math.max(0.15, glow));
-      }
-      px(x, y0 + h - 1, C('#9aa0ac'), T.WALL, 90, 55); // 窓台
-    }
-    rect(x0 - 2, y0 + h + 1, w + 4, 1, C('#80869a'), T.WALL, 90, 55);
-    // 窓下の雨だれ汚れ（コンクリの経年変化）
-    for (let x = x0; x < x0 + w; x++) {
-      const len = 3 + Math.floor(hash(x, y0, seed) * 9);
-      for (let k = 2; k < len; k++) {
-        const i = ((y0 + h + k) * W + x) * 4;
-        if (hash(x, k, 2) < 0.75) { albedo[i] *= 0.86; albedo[i + 1] *= 0.86; albedo[i + 2] *= 0.88; }
-      }
-    }
-  };
-  const tvG = group(MODE.TV), warmG = group(MODE.CANDLE);
-  winBox(204, 32, 18, 16, 'dark', 0);
-  winBox(230, 32, 18, 16, 'tv', tvG);
-  winBox(204, 62, 18, 16, 'warm', warmG);
-  winBox(230, 62, 18, 16, 'dark', 0);
-  light(239, 40, C('#5a9aff'), 34, 0.55, tvG, BASE + 2);
-  light(213, 70, C('#ffb060'), 36, 0.6, warmG, BASE + 2);
-  // 室外機
-  rect(231, 80, 16, 6, C('#c8ccd4'), T.PROP, 150, 54);
-  ellipse(236, 82, 2, 2, (x, y, v) => px(x, y, v > 0.5 ? C('#5a606c') : C('#3a3f48'), T.PROP, 150, 54));
-  for (let k = 0; k < 3; k++) rect(241, 81 + k * 2, 5, 1, C('#8a909e'), T.PROP, 150, 54);
-  rect(233, 86, 1, 2, C('#4a4f5a'), T.PROP, 100, 54); rect(245, 86, 1, 2, C('#4a4f5a'), T.PROP, 100, 54);
-  // 縦樋
-  rect(RR - 3, 22, 2, BASE - 22, C('#6a707e'), T.PROP, 160, 54);
-  for (let y = 30; y < BASE; y += 14) rect(RR - 4, y, 4, 1, C('#4a4f5a'), T.PROP, 160, 54);
-  // ネオン看板「BAR」（縦型）+ シアンの縁取り
+  lwin(4, 6, 2); lwin(26, 6, 0);
+  lwin(4, 34, 0); lwin(26, 34, 1);
+  lwin(4, 62, 1); lwin(26, 62, 0);
+  light(34, 70, C('#ffb060'), 30, 0.5, leftWarm, BASE + 2);
+  light(12, 13, C('#a8dcff'), 26, 0.4, leftCool, BASE + 2);
+  // 縦型ネオン看板「CAFE」（ピンク地 + シアン縁）
   const neonPink = group(MODE.NEON), neonCyan = group(MODE.NEON);
-  rect(182, 30, 14, 44, C('#141418'), T.PROP, 160, 52);
-  rect(186, 27, 2, 3, C('#2a2e38'), T.PROP, 100, 52); rect(186, 74, 2, 3, C('#2a2e38'), T.PROP, 100, 52);
-  for (let y = 30; y < 74; y++) for (let x = 182; x < 196; x++) {
-    if (x === 182 || x === 195 || y === 30 || y === 73) {
-      if ((x + y) % 7 !== 0) { px(x, y, C('#b8fbff'), T.PROP, 160, 52); setEmis(x, y, C('#30f0ff'), neonCyan, 1); }
+  rect(51, 22, 15, 56, C('#121218'), T.PROP, 160, 62);
+  rect(48, 30, 3, 2, C('#2a2e38'), T.PROP, 100, 62); rect(48, 68, 3, 2, C('#2a2e38'), T.PROP, 100, 62);
+  for (let y = 22; y < 78; y++) for (let x = 51; x < 66; x++) {
+    if ((x === 51 || x === 65 || y === 22 || y === 77) && (x + y) % 9 !== 0) {
+      px(x, y, C('#b8fbff'), T.PROP, 160, 62); setEmis(x, y, C('#30f0ff'), neonCyan, 1);
     }
   }
-  ['B', 'A', 'R'].forEach((ch, k) => glyph(ch, 186, 34 + k * 13, 2, (x, y) => {
-    px(x, y, C('#ffd0ec'), T.PROP, 160, 52); setEmis(x, y, C('#ff3fa8'), neonPink, 1);
+  [...'CAFE'].forEach((ch, k) => glyph(ch, 55, 26 + k * 13, 2, (x, y) => {
+    px(x, y, C('#ffd0ec'), T.PROP, 160, 62); setEmis(x, y, C('#ff3fa8'), neonPink, 1);
   }));
-  light(189, 52, C('#ff3fa8'), 48, 1.0, neonPink, BASE + 6);
-  light(189, 52, C('#30f0ff'), 30, 0.5, neonCyan, BASE + 6);
-  // 1階：テナント看板 + 半開きのシャッター
-  const fluor = group(MODE.FLUOR);
-  rect(184, 89, 50, 6, C('#e8eef4'), T.PROP, 140, 52); emitRect(185, 90, 48, 4, C('#d8eeff'), fluor, 0.85);
-  ['O', 'P', 'E', 'N'].forEach((ch, k) => glyph(ch, 198 + k * 5, 90, 1, (x, y) => { px(x, y, C('#3060c0'), T.PROP, 140, 52); setEmis(x, y, C('#2040a0'), fluor, 0.3); }));
-  for (let y = 96; y < BASE; y++) for (let x = 186; x < 232; x++) {
-    if (y < 110) {
-      const r = (y - 96) % 3;
-      px(x, y, r === 0 ? C('#9aa0ae') : r === 1 ? C('#7a808e') : C('#5c616e'), T.PROP, 170, 52);
-    } else {
-      px(x, y, C('#e8c890'), T.GLASS, 120, 52); setEmis(x, y, C('#ffc070'), fluor, 0.8 - (y - 110) * 0.04);
+  light(58, 50, C('#ff3fa8'), 46, 0.95, neonPink, BASE + 6);
+  light(58, 50, C('#30f0ff'), 28, 0.45, neonCyan, BASE + 6);
+  // 1階：閉まったシャッター + 青白い階段口
+  for (let y = 88; y < BASE; y++) for (let x = 2; x < 40; x++) {
+    const r = (y - 88) % 3;
+    px(x, y, r === 0 ? C('#8a909e') : r === 1 ? C('#6c7280') : C('#525764'), T.PROP, 170, 66);
+  }
+  rect(2, 86, 38, 2, C('#2a2e38'), T.PROP, 120, 66);
+  for (let k = 0; k < 9; k++) { // シャッターの落書き風ステッカー
+    const sx = 6 + Math.floor(hash(k, 4, seed) * 30), sy = 92 + Math.floor(hash(k, 5, seed) * 20);
+    rect(sx, sy, 2 + (k % 3), 2, [C('#c84a4a'), C('#e8e0c8'), C('#4a8ac8')][k % 3], T.PROP, 120, 66);
+  }
+  const stairG = group(MODE.FLUOR, 0.31);
+  rect(43, 86, 22, 32, C('#18181e'), T.WALL, 70, 68);
+  for (let y = 88; y < BASE; y++) for (let x = 45; x < 63; x++) {
+    const step = y > 100 && (y - 100) % 3 === 0 && x > 44 + (y - 100) / 1.5;
+    const c = step ? C('#7a8a98') : mixc(C('#c8dce8'), C('#8aa0b0'), (y - 88) / 30);
+    px(x, y, c, T.GLASS, 150, 68); setEmis(x, y, C('#a8e0f0'), stairG, step ? 0.35 : 0.55 - (y - 88) * 0.008);
+  }
+  rect(46, 92, 6, 8, C('#8a909a'), T.PROP, 150, 68); // 集合ポスト
+  for (let k = 0; k < 4; k++) rect(47, 93 + k * 2, 4, 1, C('#5a606a'), T.PROP, 150, 68);
+  light(54, 96, C('#a8e0f0'), 30, 0.55, stairG, BASE + 4);
+
+  // ==================================================================
+  // 4) コンビニの入るビル x 72..234（上階は事務所、屋上に広告塔）
+  // ==================================================================
+  const SL = 72, SR = 234;
+  // 2階の外壁：ベージュのタイル
+  for (let y = 44; y < 74; y++) for (let x = SL; x < SR; x++) {
+    const grout = (y - 44) % 3 === 2 || (x + ((y - 44) / 3 | 0) * 3) % 6 === 0;
+    let c = grout ? C('#8a8278') : C('#b0a898');
+    c = mul(c, 0.93 + fbm(x * 0.2, y * 0.2, seed + 41, 2) * 0.12);
+    px(x, y, c, T.WALL, 70, 56);
+  }
+  rect(SL - 1, 40, SR - SL + 2, 4, C('#6a6460'), T.ROOF, 140, 56);
+  rect(SL - 1, 40, SR - SL + 2, 1, C('#a09a90'), T.ROOF, 140, 56);
+  // 2階の窓（事務所・TV・暖色）
+  const offG = group(MODE.FLUOR), tvG = group(MODE.TV), warmG = group(MODE.CANDLE);
+  const swin = (x0, kind, grp) => {
+    rect(x0 - 1, 49, 24, 18, C('#3a3e48'), T.WALL, 90, 56);
+    for (let y = 50; y < 66; y++) for (let x = x0; x < x0 + 22; x++) {
+      if (x === x0 + 11) { px(x, y, C('#4a4e58'), T.WALL, 90, 56); continue; }
+      if (kind === 'dark') px(x, y, (y % 2) ? C('#2e3446') : C('#3a4258'), T.GLASS, 230, 56);
+      else if (kind === 'office') {
+        const tube = y === 51;
+        const desk = y > 60;
+        px(x, y, desk ? C('#7a8a9a') : C('#d8eef8'), T.GLASS, 230, 56);
+        setEmis(x, y, C('#c8ecff'), grp, tube ? 1.0 : desk ? 0.35 : 0.65);
+      } else if (kind === 'tv') {
+        const glow = 1 - Math.hypot(x - x0 - 16, y - 60) / 20;
+        px(x, y, C('#8ab0e0'), T.GLASS, 230, 56); setEmis(x, y, C('#5a9aff'), grp, Math.max(0.12, glow));
+      } else {
+        const curtain = (x - x0) < 4 || (x - x0) > 17;
+        px(x, y, curtain ? C('#b0603a') : C('#f2d2a0'), T.GLASS, 230, 56);
+        setEmis(x, y, curtain ? C('#a04a20') : C('#ffb868'), grp, curtain ? 0.5 : 0.9);
+      }
+    }
+    rect(x0 - 2, 67, 26, 1, C('#d0c8b8'), T.WALL, 90, 56);
+    for (let x = x0; x < x0 + 22; x++) { // 窓下の雨だれ汚れ
+      const len = 2 + Math.floor(hash(x, 49, seed) * 6);
+      for (let k = 1; k < len; k++) if (hash(x, k, 2) < 0.75) darken(x, 67 + k, 0.86);
+    }
+  };
+  swin(80, 'office', offG); swin(112, 'office', offG); swin(144, 'dark', 0); swin(176, 'tv', tvG); swin(208, 'warm', warmG);
+  light(102, 58, C('#c8ecff'), 34, 0.5, offG, BASE + 2);
+  light(192, 60, C('#5a9aff'), 30, 0.45, tvG, BASE + 2);
+  light(219, 58, C('#ffb060'), 30, 0.5, warmG, BASE + 2);
+  // 屋上の広告塔（スポットライトで照らされたボード）
+  const boardG = group(MODE.STEADY);
+  rect(184, 31, 2, 9, C('#2a2e38'), T.PROP, 120, 58); rect(224, 31, 2, 9, C('#2a2e38'), T.PROP, 120, 58);
+  line(185, 39, 225, 32, C('#2a2e38'), T.PROP, 120, 58); line(185, 32, 225, 39, C('#2a2e38'), T.PROP, 120, 58);
+  for (let y = 16; y < 31; y++) for (let x = 178; x < 232; x++) {
+    const edge = y === 16 || y === 30 || x === 178 || x === 231;
+    // 傘のイラスト入りの雨具の広告（左：水色グラデ、右：傘）
+    let c = edge ? C('#d8dce4') : mixc(C('#3a8ad0'), C('#7ac8f0'), (x - 178) / 54);
+    const ux = x - 222, uy = y - 24;
+    const dome = uy <= 0 && ux * ux + uy * uy * 3.2 < 64;
+    if (!edge && dome) c = (Math.floor((Math.atan2(uy, ux) + 4) * 2) % 2) ? C('#f04a6a') : C('#ffe0e8');
+    if (!edge && ux === 0 && uy > 0 && uy < 6) c = C('#2a2e38');
+    if (!edge && uy === 5 && (ux === -1 || ux === -2)) c = C('#2a2e38');
+    px(x, y, c, T.PROP, 120, 58);
+    const v = edge ? 0.3 : 0.5 + 0.35 * Math.max(0, 1 - Math.abs(y - 30) / 14);
+    setEmis(x, y, c, boardG, v);
+  }
+  text('RAIN', 181, 19, 2, (x, y) => { px(x, y, C('#ffffff'), T.PROP, 120, 58); setEmis(x, y, C('#ffffff'), boardG, 0.9); });
+  rect(182, 31, 3, 1, C('#e8f0ff'), T.PROP, 120, 58); rect(226, 31, 3, 1, C('#e8f0ff'), T.PROP, 120, 58);
+  setEmis(183, 31, C('#ffffff'), boardG); setEmis(227, 31, C('#ffffff'), boardG);
+  light(205, 24, C('#a8dcff'), 30, 0.4, boardG, 42);
+  // 屋上のエアコン室外機
+  for (const ax of [84, 100]) {
+    rect(ax, 33, 13, 7, C('#b8bcc4'), T.ROOF, 150, 58);
+    ellipse(ax + 4, 36, 2, 2, (x, y, v) => px(x, y, v > 0.5 ? C('#5a606c') : C('#3a3f48'), T.ROOF, 150, 58));
+    for (let k = 0; k < 3; k++) rect(ax + 8, 34 + k * 2, 4, 1, C('#7a808e'), T.ROOF, 150, 58);
+  }
+
+  // ---- コンビニ本体 ------------------------------------------------
+  // 看板帯 y 74..87：白い発光パネル + 藍と黄のライン + 星ロゴ + 店名
+  const signG = group(MODE.FLUOR, 0.77);
+  const indigo = C('#24308c'), yellow = C('#f4c21e');
+  for (let y = 74; y < 88; y++) for (let x = SL; x < SR; x++) {
+    let c = C('#f6f8ff'), k = 0.75;
+    if (y === 74 || y === 87) { c = C('#3a3e48'); k = 0; }
+    else if (y <= 76) { c = indigo; k = 0.55; }
+    else if (y >= 85) { c = yellow; k = 0.7; }
+    px(x, y, c, T.PROP, 150, 50);
+    if (k) setEmis(x, y, c, signG, k);
+  }
+  ellipse(87, 81, 7, 5, (x, y) => { px(x, y, indigo, T.PROP, 150, 50); setEmis(x, y, indigo, signG, 0.55); });
+  STAR.forEach((row, j) => [...row].forEach((ch, i) => {
+    if (ch === 'x') { px(83 + i, 77 + j, yellow, T.PROP, 150, 50); setEmis(83 + i, 77 + j, C('#ffd030'), signG, 1); }
+  }));
+  text('HOSHI', 100, 78, 2, (x, y) => { px(x, y, indigo, T.PROP, 150, 50); setEmis(x, y, indigo, signG, 0.45); });
+  text('MART', 144, 78, 2, (x, y) => { px(x, y, C('#e8402a'), T.PROP, 150, 50); setEmis(x, y, C('#ff4a2a'), signG, 0.6); });
+  rect(197, 77, 35, 8, indigo, T.PROP, 150, 50); emitRect(197, 77, 35, 8, indigo, signG, 0.5);
+  text('24H', 200, 79, 1, (x, y) => { px(x, y, C('#ffffff'), T.PROP, 150, 50); setEmis(x, y, C('#ffffff'), signG, 1); });
+  text('OPEN', 215, 79, 1, (x, y) => { px(x, y, yellow, T.PROP, 150, 50); setEmis(x, y, C('#ffd030'), signG, 1); });
+  light(153, 82, C('#f0f6ff'), 50, 0.5, signG, BASE + 4);
+  // 庇の下端とダウンライト
+  rect(SL - 2, 88, SR - SL + 4, 2, C('#2c3038'), T.PROP, 140, 50);
+  const downG = group(MODE.STEADY);
+  for (let x = SL + 6; x < SR - 4; x += 13) { px(x, 89, C('#fff4e0'), T.PROP, 140, 50); setEmis(x, 89, C('#fff0d0'), downG, 1); }
+
+  // 店内（ガラス越し）y 90..117
+  const storeG = group(MODE.FLUOR, 0.13), tubeG = group(MODE.FLUOR, 0.58), hotG = group(MODE.CANDLE);
+  // 店内は発光で描くが、外の夜景と釣り合うよう全体を 0.6 倍に抑える
+  // albedo を暗く・光沢を低くしておくのは、店先のライトがガラス面を照らして白く飛ぶのを防ぐため
+  const inner = (x, y, c, k, grp = storeG) => { px(x, y, mul(c, 0.3), T.GLASS, 50, 48); setEmis(x, y, c, grp, k * 0.75); };
+  const prodPal = ['#e84a3a', '#f0b020', '#3a8ae0', '#40b060', '#f0f0f0', '#e070a0', '#f08030', '#8a5ad0', '#30c0c0'].map(C);
+  for (let y = 90; y < BASE; y++) for (let x = SL + 2; x < SR - 2; x++) {
+    let c, k;
+    if (y < 94) {
+      // 天井：蛍光灯の列（2本、遠近でずらす）
+      const tube = (y === 91 && (x - SL) % 12 < 9) || (y === 93 && (x - SL + 6) % 14 < 10);
+      c = tube ? C('#ffffff') : C('#d8e2ea'); k = tube ? 1.0 : 0.6;
+      inner(x, y, c, k, tube ? tubeG : storeG);
+      continue;
+    }
+    if (y < 101) {
+      // 奥の壁：ドリンクの冷蔵ケース（棚板 + 色とりどりのボトル）
+      const shelf = y === 97 || y === 100;
+      if (shelf) { c = C('#c8d4dc'); k = 0.7; }
+      else if ((x - SL) % 16 === 0) { c = C('#8a96a0'); k = 0.45; } // ケースの扉枠
+      else { c = mixc(prodPal[Math.floor(hash(x >> 1, y >> 2, 21) * prodPal.length)], C('#e8f4ff'), 0.35); k = 0.7; }
+      inner(x, y, c, k);
+      continue;
+    }
+    if (y < 112) {
+      // 手前の陳列棚（ゴンドラ）：商品 2 段 + 白い棚板
+      const shelf = y === 104 || y === 108 || y === 111;
+      if (shelf) { c = C('#f0f4f8'); k = 0.75; }
+      else {
+        const p = prodPal[Math.floor(hash(x >> (hash(x >> 3, y, 5) < 0.5 ? 1 : 0), y >> 1, 31) * prodPal.length)];
+        c = hash(x, y, 33) < 0.12 ? C('#ffffff') : p; k = 0.62;
+      }
+      inner(x, y, c, k);
+      continue;
+    }
+    // 床：明るいタイル（白いリノリウム）
+    c = ((x >> 2) + (y >> 1)) % 2 ? C('#e0e6ea') : C('#ccd4da'); k = 0.55 + (y - 112) * 0.03;
+    inner(x, y, c, k);
+  }
+  // 雑誌ラック（窓際・左2区画）とそこで立ち読みする客
+  for (let y = 105; y < 117; y++) for (let x = SL + 3; x < 134; x++) {
+    if (x === 104 || x === 105) continue;
+    const row = y < 110 ? 0 : 1;
+    const col = Math.floor((x - SL - 3 + row * 2) / 5);
+    const inCover = (x - SL - 3 + row * 2) % 5 !== 4 && y !== 110 && y !== 116;
+    const c = inCover ? mixc(prodPal[Math.floor(hash(col, row, 41) * prodPal.length)], C('#ffffff'), (y % 5 === 1) ? 0.6 : 0.15) : C('#8a96a0');
+    inner(x, y, c, inCover ? 0.7 : 0.4);
+  }
+  const figure = (cx, top, bodyCol, emisK, grp = storeG, coat = null) => {
+    // 頭 r=2, 肩幅 7px のシルエット
+    for (let y = top; y < BASE; y++) for (let x = cx - 4; x <= cx + 4; x++) {
+      const head = (x - cx) ** 2 + (y - top - 2) ** 2 <= 4.5;
+      const body = y > top + 4 && Math.abs(x - cx) <= (y < top + 7 ? 2 + (y - top - 4) : 3) && y < top + 13;
+      const legs = y >= top + 13 && (x === cx - 1 || x === cx + 1 || x === cx - 2 || x === cx + 2) && Math.abs(x - cx) <= 2;
+      if (head) inner(x, y, C('#3a2a24'), emisK * 0.5, grp);
+      else if (body) inner(x, y, coat || bodyCol, emisK, grp);
+      else if (legs) inner(x, y, C('#2a2e3a'), emisK * 0.4, grp);
+    }
+  };
+  figure(92, 99, C('#7a4a3a'), 0.3);
+  rect(94, 105, 3, 2, C('#f0e8d0'), T.GLASS, 230, 48); emitRect(94, 105, 3, 2, C('#ffffff'), storeG, 0.8); // 開いた雑誌
+  // 右区画：レジカウンター・店員・ホットスナック・コーヒーマシン
+  for (let y = 93; y < 101; y++) for (let x = 168; x < 200; x++) { // たばこ/小物の棚
+    const c = y === 96 || y === 100 ? C('#5a606a') : prodPal[Math.floor(hash(x, y >> 1, 51) * prodPal.length)];
+    inner(x, y, mixc(c, C('#ffffff'), 0.2), 0.55);
+  }
+  figure(191, 96, C('#3048a8'), 0.35);
+  for (let y = 105; y < BASE; y++) for (let x = 166; x < 232; x++) {
+    if (x === 196 || x === 197) continue;
+    const top = y < 107;
+    const c = top ? C('#e8ecf0') : (y < 112 ? C('#f6f8fa') : indigo);
+    inner(x, y, c, top ? 0.8 : (y < 112 ? 0.6 : 0.35));
+  }
+  rect(176, 101, 8, 4, C('#2a2e38'), T.GLASS, 230, 48); // レジ
+  rect(177, 102, 6, 2, C('#40e090'), T.GLASS, 230, 48); emitRect(177, 102, 6, 2, C('#40ff90'), storeG, 0.8);
+  for (let y = 99; y < 105; y++) for (let x = 212; x < 228; x++) { // ホットスナックのショーケース
+    const item = y > 101 && (x - 212) % 4 < 3;
+    const c = item ? C('#c07030') : C('#ffd090');
+    inner(x, y, c, item ? 0.7 : 1.0, hotG);
+  }
+  rect(202, 97, 7, 8, C('#2a2a30'), T.GLASS, 230, 48); px(205, 99, C('#ff4040'), T.GLASS, 230, 48); setEmis(205, 99, C('#ff3030'), storeG, 0.9); // コーヒーマシン
+  light(220, 102, C('#ffb060'), 22, 0.45, hotG, BASE + 3);
+  // 窓ガラス面：斜めの映り込みハイライト（発光を少しだけ白へ寄せる）
+  for (let y = 90; y < BASE; y++) for (let x = SL + 2; x < SR - 2; x++) {
+    const d = (x + y * 2) % 41;
+    if (d < 2 || d === 5) {
+      const i = (y * W + x) * 4;
+      emis[i] = Math.min(255, emis[i] * 0.85 + 26); emis[i + 1] = Math.min(255, emis[i + 1] * 0.85 + 30); emis[i + 2] = Math.min(255, emis[i + 2] * 0.85 + 36);
     }
   }
-  rect(186, 109, 46, 1, C('#3a3e48'), T.PROP, 170, 52);
-  light(209, 112, C('#ffd090'), 34, 0.7, fluor, BASE + 3);
-  light(209, 92, C('#d8eeff'), 30, 0.45, fluor, BASE + 3);
+  // サッシ（柱・方立）と自動ドア
+  const sash = C('#4a4e58');
+  rect(SL, 90, 2, BASE - 90, C('#2c3038'), T.PROP, 160, 46); rect(SR - 2, 90, 2, BASE - 90, C('#2c3038'), T.PROP, 160, 46);
+  for (const mx of [104, 196]) rect(mx, 90, 2, BASE - 90, sash, T.PROP, 160, 46);
+  rect(SL, 116, SR - SL, 2, C('#3a3e48'), T.PROP, 160, 46); // 足元の巾木
+  // 自動ドア x 136..165：枠 + 2枚のガラス戸（少し開いている）
+  rect(134, 90, 2, BASE - 90, sash, T.PROP, 160, 46); rect(164, 90, 2, BASE - 90, sash, T.PROP, 160, 46);
+  rect(136, 90, 28, 3, sash, T.PROP, 160, 46); // ドアエンジンのカバー
+  rect(137, 91, 4, 1, C('#40ff90'), T.PROP, 160, 46); setEmis(137, 91, C('#40ff90'), storeG, 0.6); setEmis(138, 91, C('#40ff90'), storeG, 0.6);
+  for (const dx of [140, 159]) rect(dx, 93, 1, BASE - 93, C('#6a707a'), T.PROP, 160, 46); // 戸の縦框（開いた隙間）
+  for (let y = 93; y < BASE; y++) for (const dx of [136, 137, 162, 163]) px(dx, y, C('#5a606a'), T.PROP, 160, 46);
+  rect(144, 104, 12, 1, C('#d0d8e0'), T.PROP, 160, 46); // ドアの帯ステッカー
+  text('ATM', 199, 91, 1, (x, y) => { px(x, y, C('#ffffff'), T.GLASS, 230, 48); setEmis(x, y, C('#ffffff'), storeG, 0.9); });
+  rect(198, 90, 13, 1, C('#2a64c8'), T.GLASS, 230, 48); rect(198, 96, 13, 1, C('#2a64c8'), T.GLASS, 230, 48);
+  // 店の明かり：庇の下から歩道へ溢れ出す白い光
+  for (const lx of [92, 128, 172, 212]) light(lx, 104, C('#e8f2ff'), 54, 0.55, storeG, BASE + 6);
+  light(150, 106, C('#f4f8ff'), 40, 0.5, tubeG, BASE + 8);
 
   // ==================================================================
-  // 8) 街灯（右手前）
+  // 5) 右のオフィスビル（帯窓）x 240..320 + ビル間の隙間
   // ==================================================================
-  const lampG = group(MODE.FLUOR);
-  rect(286, 30, 2, BASE + 2 - 30, C('#3a3e48'), T.PROP, 150, 30);
-  rect(287, 30, 1, BASE + 2 - 30, C('#5a606c'), T.PROP, 150, 30);
-  rect(285, BASE - 4, 4, 6, C('#2a2e38'), T.PROP, 150, 30);
-  line(286, 32, 278, 28, C('#3a3e48'), T.PROP, 150, 30);
-  rect(272, 27, 9, 2, C('#4a4f5a'), T.PROP, 150, 30);
-  rect(273, 29, 7, 1, C('#f0fbff'), T.PROP, 150, 30); emitRect(273, 29, 7, 1, C('#d8f4ff'), lampG, 1.0);
-  light(276, 31, C('#c8ecff'), 78, 1.25, lampG, BASE + 26);
+  rect(SR, 20, 6, BASE - 20, C('#16161e'), T.WALL, 40, 150);
+  for (let y = 12; y < BASE; y++) for (let x = 240; x < W; x++) {
+    let c = mixc(C('#3a4256'), C('#465068'), fbm(x * 0.12, y * 0.05, seed + 71, 3));
+    if ((x - 240) % 16 === 0) c = mul(c, 0.82); // パネル目地
+    px(x, y, mul(c, 0.95 + hash(x, y, 5) * 0.08), T.WALL, 80, 60);
+  }
+  rect(239, 9, 82, 3, C('#2a3040'), T.ROOF, 140, 60); rect(239, 9, 82, 1, C('#6a7488'), T.ROOF, 140, 60);
+  const officeR = group(MODE.FLUOR, 0.42);
+  for (const [y0, lit] of [[16, [1, 1, 0, 1, 0]], [42, [0, 1, 1, 1, 0]], [66, [1, 0, 0, 1, 1]]]) {
+    rect(240, y0 - 1, 80, 1, C('#262a36'), T.WALL, 80, 60);
+    for (let y = y0; y < y0 + 14; y++) for (let x = 240; x < W; x++) {
+      const bay = Math.floor((x - 240) / 16);
+      if ((x - 240) % 8 === 0) { px(x, y, C('#2a2e3a'), T.WALL, 80, 60); continue; }
+      if (lit[bay]) {
+        const ceil = y === y0;
+        const desk = y > y0 + 9;
+        px(x, y, desk ? C('#6a7a8a') : C('#d0e8f4'), T.GLASS, 230, 60);
+        setEmis(x, y, C('#c0e4ff'), officeR, ceil ? 1.0 : desk ? 0.3 : 0.6);
+      } else px(x, y, (y % 2) ? C('#232a3c') : C('#2e3650'), T.GLASS, 230, 60);
+    }
+    rect(240, y0 + 14, 80, 1, C('#8a94a8'), T.WALL, 80, 60);
+  }
+  light(272, 50, C('#c0e4ff'), 36, 0.45, officeR, BASE + 2);
+  rect(240, 84, 80, 2, C('#262a36'), T.WALL, 80, 60);
 
   // ==================================================================
-  // 9) 地面：歩道・縁石・アスファルト（水たまり高さ R を同時生成）
+  // 6) 地面：歩道・縁石・アスファルト・横断歩道（水たまり高さ R を同時生成）
   // ==================================================================
   for (let y = BASE; y < H; y++) for (let x = 0; x < W; x++) {
-    if (x >= AL + 7 && x < AR - 7 && y < BASE) continue;
     let c, t, g, d = Math.max(0, 40 - (y - BASE) * 0.7);
     let h = 255;
     if (y < 126) {
-      // 歩道：石板（目地つき）
-      const tx = (x + (((y - BASE) / 4 | 0) % 2) * 5) % 10;
-      const grout = tx === 0 || (y - BASE) % 4 === 3;
-      c = grout ? C('#3e424c') : mixc(C('#6a6e78'), C('#7a7e88'), hash(Math.floor((x + (((y - BASE) / 4 | 0) % 2) * 5) / 10), (y - BASE) / 4 | 0, seed));
+      // 歩道：インターロッキングブロック
+      const row = (y - BASE) / 2 | 0;
+      const tx = (x + (row % 2) * 3) % 6;
+      const grout = tx === 0 || (y - BASE) % 2 === 1 && hash(x, row, 3) < 0.15;
+      c = grout ? C('#4a4e58') : mixc(C('#7a7874'), C('#8a847c'), hash(Math.floor((x + (row % 2) * 3) / 6), row, seed));
+      if (!grout && hash(Math.floor((x + (row % 2) * 3) / 6), row, seed + 1) < 0.08) c = C('#9a8c70'); // 点字ブロック風の差し色
       c = mul(c, 0.92 + hash(x, y, 8) * 0.12);
       t = T.WALK; g = 120;
       h = 150 + fbm(x * 0.08, y * 0.3, seed + 81, 3) * 105 - (grout ? 25 : 0);
     } else if (y < 130) {
-      c = y < 128 ? (y === 126 ? C('#a0a4ae') : C('#8a8e98')) : C('#3a3e48');
+      c = y < 128 ? (y === 126 ? C('#7e828c') : C('#6a6e78')) : C('#33363e');
       t = T.WALK; g = 100; h = 255;
     } else {
-      // アスファルト：骨材ノイズ + ひび割れ
+      // アスファルト：骨材ノイズ
       const n = fbm(x * 0.6, y * 0.9, seed + 91, 2);
       c = n > 0.62 ? C('#454852') : n > 0.5 ? C('#3a3d46') : n > 0.38 ? C('#33363e') : C('#2c2e36');
       if (hash(x, y, 13) > 0.985) c = C('#5a5e68');
@@ -594,119 +566,169 @@ export function buildScene(seed = 7) {
     setMatR(x, y, h);
   }
   // ひび割れ（ランダムウォーク）
-  for (let k = 0; k < 9; k++) {
-    let x = hash(k, 31, seed) * W, y = 132 + hash(k, 32, seed) * 46;
-    for (let s = 0; s < 22; s++) {
+  for (let k = 0; k < 7; k++) {
+    let x = hash(k, 31, seed) * 230, y = 132 + hash(k, 32, seed) * 46;
+    for (let s = 0; s < 20; s++) {
       px(x, y, C('#202228'), T.ROAD, 170, null);
       x += (hash(k, s, 33) - 0.5) * 2.4 + 0.6; y += (hash(k, s, 34) - 0.5) * 1.4;
     }
   }
-  // 白線（かすれた破線）
-  for (let x = 0; x < W; x++) for (let y = 163; y < 165; y++) {
+  // 横断歩道 x 244..316：遠近で奥ほど縞が細く・間隔が詰まる
+  const XW = [[133, 135], [138, 141], [145, 149], [154, 159], [165, 171]];
+  XW.forEach(([y0, y1]) => {
+    const inset = Math.round((180 - y0) * 0.12);
+    for (let y = y0; y < y1; y++) for (let x = 244 + inset; x < 316 - inset * 0.3; x++) {
+      if (hash(x, y, 61) < 0.1) continue; // かすれ
+      px(x, y, mul(C('#d4d4cc'), 0.8 + hash(x, y, 62) * 0.2), T.ROAD, 150, null);
+      setMatR(x, y, Math.min(255, mat[(y * W + x) * 4] + 40)); // 塗装の厚み分わずかに高い
+    }
+  });
+  // 中央線（かすれた破線、横断歩道の手前で切る）
+  for (let x = 0; x < 236; x++) for (let y = 163; y < 165; y++) {
     if ((x + 6) % 28 < 16 && hash(x, y, 51) > 0.18) px(x, y, mul(C('#c8c8c0'), 0.75 + hash(x, y, 52) * 0.25), T.ROAD, 150, null);
   }
+  // 停止線
+  for (let y = 132; y < 180; y++) { const xx = 236 - Math.round((y - 132) * 0.15); px(xx, y, C('#c8c8c0'), T.ROAD, 150, null); px(xx + 1, y, C('#b8b8b0'), T.ROAD, 150, null); }
   // マンホール（遠近で楕円に）
-  ellipse(214, 147, 11, 4, (x, y, v, i, j) => {
+  ellipse(196, 147, 11, 4, (x, y, v, i, j) => {
     let c = v > 0.72 ? C('#5a5048') : ((i + j * 3) & 3) === 0 ? C('#6e645a') : C('#4a423c');
     if (v < 0.2) c = C('#7a6e62');
     px(x, y, c, T.ROAD, 200, null); setMatR(x, y, 210);
   });
   // 側溝の格子蓋
-  for (let x = 96; x < 116; x++) for (let y = 130; y < 133; y++) {
+  for (const gx of [60, 176]) for (let x = gx; x < gx + 20; x++) for (let y = 130; y < 133; y++) {
     px(x, y, (x % 2 === 0) ? C('#16181c') : C('#4a4e58'), T.ROAD, 180, null); setMatR(x, y, 255);
   }
 
   // ==================================================================
-  // 10) 小物：ビールケース・A型看板・傘・植木鉢・自販機・猫・自転車
+  // 7) 歩道の小物：のぼり・ゴミ箱・傘立て・スクーター・傘の人・自販機・猫
   // ==================================================================
-  // ビールケース（黄色・2段）
-  const crate = (x0, y0) => {
-    rect(x0, y0, 12, 6, C('#d8a028'), T.PROP, 110, 30);
-    for (let i = 1; i < 11; i += 3) rect(x0 + i, y0 + 1, 2, 3, C('#7a5410'), T.PROP, 110, 30);
-    rect(x0, y0, 12, 1, C('#f0c850'), T.PROP, 110, 30);
-    rect(x0, y0 + 5, 12, 1, C('#9a6c14'), T.PROP, 110, 30);
-  };
-  crate(132, 112); crate(133, 106); crate(146, 112);
-  // A型看板（黒板）
-  for (let y = 104; y < BASE + 1; y++) {
-    const hw = 4 + (y - 104) * 0.18;
-    for (let x = Math.round(66 - hw); x <= Math.round(66 + hw); x++) {
-      const edge = x === Math.round(66 - hw) || x === Math.round(66 + hw) || y === 104;
-      px(x, y, edge ? C('#6a4a30') : C('#22342c'), T.PROP, 60, 30);
+  // のぼり旗（黄色地に藍の帯）
+  rect(78, 88, 1, 33, C('#9aa0aa'), T.PROP, 160, 34);
+  for (let y = 90; y < 114; y++) for (let x = 79; x < 85; x++) {
+    let c = y < 93 ? indigo : C('#f4d040');
+    if (y >= 95 && y < 111 && x >= 80 && x <= 83 && hash(x, (y - 95) >> 1, 71) < 0.55) c = C('#c8322a');
+    if (y > 108 && (x + y) % 3 === 0) c = mul(c, 0.85); // 裾のなびき
+    px(x, y, c, T.PROP, 60, 34);
+  }
+  // 分別ゴミ箱（3連）
+  const bins = [['#3a7ac8', 'can'], ['#3aa060', 'pet'], ['#c8a03a', 'etc']];
+  bins.forEach(([col, _], k) => {
+    const bx = 108 + k * 8;
+    rect(bx, 104, 7, 15, C('#c8ccd4'), T.PROP, 170, 36);
+    rect(bx, 104, 7, 1, C('#e8ecf0'), T.PROP, 170, 36);
+    rect(bx + 1, 106, 5, 3, C(col), T.PROP, 170, 36);
+    ellipse(bx + 3, 107, 1, 0, (x, y) => px(x, y, C('#16181c'), T.PROP, 170, 36));
+    rect(bx + 6, 104, 1, 15, C('#9aa0aa'), T.PROP, 170, 36);
+  });
+  // 傘立てと傘
+  rect(167, 110, 7, 9, C('#6a707a'), T.PROP, 180, 36); rect(167, 110, 7, 1, C('#9aa0aa'), T.PROP, 180, 36);
+  [[168, '#e04a4a'], [170, '#d8e4f0'], [172, '#2a3a6a']].forEach(([ux, col], k) => {
+    line(ux, 110, ux + (k - 1), 101 + k, C(col), T.PROP, 200, 36);
+    px(ux + (k - 1), 100 + k, C('#3a3a40'), T.PROP, 200, 36);
+  });
+  // スクーター（左のビルの前）
+  const scooter = C('#d8d0b8');
+  ellipse(10, 116, 3, 3, (x, y, v) => px(x, y, v > 0.45 ? C('#14161a') : C('#6a6e78'), T.PROP, 120, 32));
+  ellipse(30, 116, 3, 3, (x, y, v) => px(x, y, v > 0.45 ? C('#14161a') : C('#6a6e78'), T.PROP, 120, 32));
+  for (let y = 108; y < 115; y++) for (let x = 8; x < 33; x++) {
+    const body = (y >= 111 && x > 9 && x < 32) || (y < 111 && x > 13 && x < 25 + (y - 108));
+    if (body) px(x, y, y === 111 ? mul(scooter, 0.8) : scooter, T.PROP, 200, 32);
+  }
+  rect(14, 106, 9, 2, C('#2a2a30'), T.PROP, 120, 32); // シート
+  line(28, 108, 30, 100, C('#4a4e58'), T.PROP, 160, 32); rect(28, 99, 5, 1, C('#2a2e38'), T.PROP, 160, 32);
+  px(32, 101, C('#ffe8b0'), T.PROP, 160, 32);
+  // 透明なビニール傘をさして店の前に立つ人
+  for (let y = 102; y < 121; y++) for (let x = 201; x < 210; x++) {
+    const cx = 205;
+    const body = y < 113 && Math.abs(x - cx) <= (y < 105 ? 1 + (y - 102) : 3);
+    const legs = y >= 113 && (x === cx - 1 || x === cx - 2 || x === cx + 1 || x === cx + 2) && !(y > 118 && x === cx + 2);
+    if (body) px(x, y, y < 105 ? C('#3a2a24') : C('#2a3448'), T.PROP, 90, 33);
+    else if (legs) px(x, y, C('#1e2028'), T.PROP, 90, 33);
+  }
+  ellipse(205, 103, 2, 2, (x, y) => px(x, y, C('#3a2a24'), T.PROP, 90, 33));
+  for (let j = 0; j < 7; j++) { // 傘のドーム（骨だけ描き、地は半透明風に淡く）
+    const hw = Math.round(Math.sqrt(1 - ((6 - j) / 7) ** 2) * 11);
+    for (let i = -hw; i <= hw; i++) {
+      const rib = i === 0 || Math.abs(i) === Math.round(hw * 0.55) || j === 6;
+      const x = 205 + i, y = 93 + j;
+      if (rib) px(x, y, C('#e0e8f0'), T.PROP, 240, 33);
+      else if ((x + y) % 2 === 0) px(x, y, C('#b0c0d0'), T.PROP, 240, 33);
     }
   }
-  [[63, 107, 6], [62, 110, 8], [64, 113, 4]].forEach(([x, y, w]) => { for (let i = 0; i < w; i++) if (hash(i, y, 7) > 0.25) px(x + i, y, C('#d8dcd0'), T.PROP, 60, 30); });
-  // ビニール傘（壁に立てかけ）
-  line(80, 100, 82, 117, C('#c8d0d8'), T.PROP, 200, 30);
-  line(79, 100, 78, 112, C('#a8b4c0'), T.PROP, 200, 30); line(81, 100, 84, 112, C('#a8b4c0'), T.PROP, 200, 30);
-  px(80, 99, C('#e0e8f0'), T.PROP, 200, 30); px(82, 118, C('#3a3a40'), T.PROP, 200, 30);
-  // 植木鉢（シダ）
-  rect(42, 110, 7, 8, C('#8a4a30'), T.PROP, 80, 30); rect(41, 110, 9, 1, C('#a85a3a'), T.PROP, 80, 30);
-  for (let k = 0; k < 7; k++) {
-    const ang = -Math.PI * (0.15 + k * 0.12);
-    for (let s = 0; s < 7; s++) px(45.5 + Math.cos(ang) * s * 1.1, 109 + Math.sin(ang) * s * 0.9 + s * s * 0.06, k % 2 ? C('#3a6a3a') : C('#4c8048'), T.PROP, 60, 30);
-  }
-  // 自販機（白ボディ・赤ヘッダ・ドリンク列が発光）
-  const vendG = group(MODE.FLUOR);
-  const VX = 236;
-  rect(VX, 86, 20, 32, C('#d8dde6'), T.PROP, 180, 35);
-  rect(VX, 86, 20, 4, C('#c8323a'), T.PROP, 180, 35);
-  rect(VX + 19, 86, 1, 32, C('#9aa0ac'), T.PROP, 180, 35);
-  rect(VX + 2, 91, 16, 15, C('#e8f4ff'), T.GLASS, 230, 35); emitRect(VX + 2, 91, 16, 15, C('#e0f2ff'), vendG, 0.85);
-  const cans = ['#e04040', '#3070d0', '#f0b020', '#30a050', '#f0f0f0', '#a04080', '#202020', '#f07020'];
-  for (let r = 0; r < 3; r++) for (let k = 0; k < 5; k++) {
-    const c = C(cans[(r * 5 + k * 3 + 1) % cans.length]);
-    rect(VX + 3 + k * 3, 92 + r * 5, 2, 3, c, T.GLASS, 230, 35); emitRect(VX + 3 + k * 3, 92 + r * 5, 2, 3, c, vendG, 0.65);
-    px(VX + 3 + k * 3, 95 + r * 5, C('#ff4040'), T.GLASS, 230, 35); setEmis(VX + 3 + k * 3, 95 + r * 5, C('#ff2020'), vendG, 0.6);
-  }
-  rect(VX + 4, 108, 6, 2, C('#2a2e38'), T.PROP, 180, 35); px(VX + 14, 108, C('#30ff60'), T.PROP, 180, 35); setEmis(VX + 14, 108, C('#30ff60'), vendG);
-  rect(VX + 3, 112, 14, 4, C('#202228'), T.PROP, 180, 35);
-  light(VX + 10, 99, C('#dff0ff'), 44, 0.9, vendG, BASE + 6);
-  // 黒猫（目が光る）
+  line(205, 100, 205, 108, C('#c8d0d8'), T.PROP, 200, 33);
+  // 自販機 2 台（右のビルの前）
+  const vend = (VX, body, head, grp) => {
+    rect(VX, 86, 20, 32, C(body), T.PROP, 180, 35);
+    rect(VX, 86, 20, 4, C(head), T.PROP, 180, 35);
+    rect(VX + 19, 86, 1, 32, mul(C(body), 0.75), T.PROP, 180, 35);
+    rect(VX + 2, 91, 16, 15, C('#e8f4ff'), T.GLASS, 230, 35); emitRect(VX + 2, 91, 16, 15, C('#e0f2ff'), grp, 0.85);
+    const cans = ['#e04040', '#3070d0', '#f0b020', '#30a050', '#f0f0f0', '#a04080', '#202020', '#f07020'];
+    for (let r = 0; r < 3; r++) for (let k = 0; k < 5; k++) {
+      const c = C(cans[(r * 5 + k * 3 + VX) % cans.length]);
+      rect(VX + 3 + k * 3, 92 + r * 5, 2, 3, c, T.GLASS, 230, 35); emitRect(VX + 3 + k * 3, 92 + r * 5, 2, 3, c, grp, 0.65);
+      px(VX + 3 + k * 3, 95 + r * 5, C('#ff4040'), T.GLASS, 230, 35); setEmis(VX + 3 + k * 3, 95 + r * 5, C('#ff2020'), grp, 0.6);
+    }
+    rect(VX + 4, 108, 6, 2, C('#2a2e38'), T.PROP, 180, 35); px(VX + 14, 108, C('#30ff60'), T.PROP, 180, 35); setEmis(VX + 14, 108, C('#30ff60'), grp);
+    rect(VX + 3, 112, 14, 4, C('#202228'), T.PROP, 180, 35);
+    light(VX + 10, 99, C('#dff0ff'), 42, 0.85, grp, BASE + 6);
+  };
+  vend(244, '#d8dde6', '#c8323a', group(MODE.FLUOR));
+  vend(266, '#2a5ab0', '#e8ecf0', group(MODE.FLUOR));
+  // 黒猫（自販機の横で雨宿り、目が光る）
   const catG = group(MODE.STEADY);
-  const cat = [
-    '.x...x..', '.xx.xx..', '.xxxxx..', 'xxxxxxx.', '.xxxxx..', '.xxxxxx.', 'xxxxxxx.', 'xxxxxxxx', 'xxxxxxxx', '.xxxxxx.x', '..xxxxxxx',
-  ];
-  cat.forEach((row, j) => [...row].forEach((ch, i) => { if (ch === 'x') px(258 + i - 2, 107 + j, C('#141218'), T.PROP, 60, 34); }));
-  px(258, 110, C('#d8ff60'), T.PROP, 60, 34); px(260, 110, C('#d8ff60'), T.PROP, 60, 34);
-  setEmis(258, 110, C('#c8ff40'), catG, 0.9); setEmis(260, 110, C('#c8ff40'), catG, 0.9);
-  // 自転車（板塀の前）
-  const bike = C('#8a2a2a'), tire = C('#14161a');
-  ellipse(298, 113, 4, 4, (x, y, v) => { if (v > 0.55) px(x, y, tire, T.PROP, 100, 32); });
-  ellipse(312, 113, 4, 4, (x, y, v) => { if (v > 0.55) px(x, y, tire, T.PROP, 100, 32); });
-  line(298, 113, 304, 113, bike, T.PROP, 160, 32); line(304, 113, 309, 107, bike, T.PROP, 160, 32);
-  line(301, 107, 309, 107, bike, T.PROP, 160, 32); line(298, 113, 301, 107, bike, T.PROP, 160, 32);
-  line(309, 107, 312, 113, bike, T.PROP, 160, 32); line(301, 107, 300, 105, bike, T.PROP, 160, 32);
-  rect(298, 104, 4, 1, C('#1a1a1a'), T.PROP, 100, 32); line(309, 107, 310, 103, bike, T.PROP, 160, 32);
-  rect(308, 103, 5, 1, C('#5a5e68'), T.PROP, 160, 32);
+  const cat = ['.x...x..', '.xx.xx..', '.xxxxx..', 'xxxxxxx.', '.xxxxx..', '.xxxxxx.', 'xxxxxxx.', 'xxxxxxxx', 'xxxxxxxx', '.xxxxxx.x', '..xxxxxxx'];
+  cat.forEach((row, j) => [...row].forEach((ch, i) => { if (ch === 'x') px(287 + i, 107 + j, C('#141218'), T.PROP, 60, 34); }));
+  px(289, 110, C('#d8ff60'), T.PROP, 60, 34); px(291, 110, C('#d8ff60'), T.PROP, 60, 34);
+  setEmis(289, 110, C('#c8ff40'), catG, 0.9); setEmis(291, 110, C('#c8ff40'), catG, 0.9);
 
   // ==================================================================
-  // 11) 電柱と電線（最前面）
+  // 8) 街灯と歩行者用信号（右手前）
   // ==================================================================
-  for (let y = 0; y < BASE + 2; y++) for (let x = 30; x < 35; x++) {
-    const shade = x === 30 ? 0.7 : x === 34 ? 0.6 : x === 31 ? 1.1 : 0.95;
+  const lampG = group(MODE.FLUOR, 0.9);
+  rect(300, 30, 2, BASE + 3 - 30, C('#3a3e48'), T.PROP, 150, 30);
+  rect(301, 30, 1, BASE + 3 - 30, C('#5a606c'), T.PROP, 150, 30);
+  rect(299, BASE - 3, 4, 6, C('#2a2e38'), T.PROP, 150, 30);
+  line(300, 32, 292, 28, C('#3a3e48'), T.PROP, 150, 30);
+  rect(285, 27, 9, 2, C('#4a4f5a'), T.PROP, 150, 30);
+  rect(286, 29, 7, 1, C('#f0fbff'), T.PROP, 150, 30); emitRect(286, 29, 7, 1, C('#d8f4ff'), lampG, 1.0);
+  light(289, 31, C('#c8ecff'), 76, 1.2, lampG, BASE + 26);
+  // 歩行者用信号（赤の人型が点灯）
+  const sigG = group(MODE.STEADY);
+  rect(313, 60, 2, BASE + 4 - 60, C('#5a606c'), T.PROP, 150, 28);
+  rect(308, 62, 11, 22, C('#2a2e38'), T.PROP, 150, 28);
+  rect(309, 63, 9, 9, C('#1a1414'), T.PROP, 150, 28); rect(309, 73, 9, 9, C('#141a16'), T.PROP, 150, 28);
+  const man = ['..x..', '.xxx.', 'xxxxx', '.xxx.', '.x.x.', '.x.x.', 'x...x'];
+  man.forEach((row, j) => [...row].forEach((ch, i) => {
+    if (ch === 'x') { px(311 + i, 64 + j, C('#ff6050'), T.PROP, 150, 28); setEmis(311 + i, 64 + j, C('#ff3020'), sigG, 1); }
+  }));
+  man.forEach((row, j) => [...row].forEach((ch, i) => { if (ch === 'x') px(311 + i, 74 + j, C('#2a4a3a'), T.PROP, 150, 28); }));
+  light(313, 67, C('#ff3020'), 26, 0.55, sigG, BASE + 10);
+
+  // ==================================================================
+  // 9) 電柱と電線（最前面）
+  // ==================================================================
+  for (let y = 0; y < BASE + 2; y++) for (let x = 36; x < 41; x++) {
+    const shade = x === 36 ? 0.7 : x === 40 ? 0.6 : x === 37 ? 1.1 : 0.95;
     px(x, y, mul(C('#6a6660'), shade * (0.92 + hash(x, y, 61) * 0.12)), T.PROP, 60, 20);
   }
-  for (let y = 40; y < BASE; y += 9) rect(35, y, 2, 1, C('#2a2a2c'), T.PROP, 120, 20); // 足場ボルト
-  rect(20, 14, 26, 2, C('#4a4640'), T.PROP, 90, 20);
-  [22, 27, 38, 43].forEach((x) => rect(x, 12, 2, 2, C('#d8d0c0'), T.PROP, 160, 20));
-  // 変圧器
-  for (let y = 24; y < 40; y++) for (let x = 35; x < 43; x++) {
-    const s = 1 - Math.abs(x - 38) / 8;
+  for (let y = 40; y < BASE; y += 9) rect(41, y, 2, 1, C('#2a2a2c'), T.PROP, 120, 20); // 足場ボルト
+  rect(26, 14, 26, 2, C('#4a4640'), T.PROP, 90, 20);
+  [28, 33, 44, 49].forEach((x) => rect(x, 12, 2, 2, C('#d8d0c0'), T.PROP, 160, 20));
+  for (let y = 24; y < 40; y++) for (let x = 41; x < 49; x++) { // 変圧器
+    const s = 1 - Math.abs(x - 44) / 8;
     px(x, y, mul(C('#8a9098'), 0.6 + s * 0.5), T.PROP, 180, 20);
   }
-  rect(35, 27, 8, 1, C('#5a606a'), T.PROP, 180, 20); rect(35, 36, 8, 1, C('#5a606a'), T.PROP, 180, 20);
-  // 「止まれ」ではない、汎用の住所プレート
-  rect(30, 74, 5, 8, C('#2a6aa8'), T.PROP, 120, 20); rect(31, 76, 3, 1, C('#e8ecf0'), T.PROP, 120, 20); rect(31, 79, 3, 1, C('#e8ecf0'), T.PROP, 120, 20);
+  rect(41, 27, 8, 1, C('#5a606a'), T.PROP, 180, 20); rect(41, 36, 8, 1, C('#5a606a'), T.PROP, 180, 20);
+  rect(36, 92, 5, 8, C('#2a6aa8'), T.PROP, 120, 20); rect(37, 94, 3, 1, C('#e8ecf0'), T.PROP, 120, 20); rect(37, 97, 3, 1, C('#e8ecf0'), T.PROP, 120, 20);
   const wc = C('#101216');
-  wire(23, 13, 182, 24, 10, wc);
-  wire(28, 13, 236, 26, 22, wc);
-  wire(39, 13, 286, 31, 30, wc);
-  wire(44, 13, 286, 33, 36, wc);
-  wire(0, 20, 22, 13, 2, wc);
-  wire(0, 26, 27, 14, 3, wc);
-  wire(286, 31, 320, 26, 3, wc);
-  wire(40, 30, 0, 44, 4, wc);
+  wire(29, 13, 240, 12, 16, wc);
+  wire(34, 13, 300, 31, 30, wc);
+  wire(45, 13, 300, 33, 38, wc);
+  wire(50, 13, 234, 42, 14, wc);
+  wire(0, 20, 28, 13, 2, wc);
+  wire(0, 26, 33, 14, 3, wc);
+  wire(300, 31, 320, 27, 2, wc);
 
   return { albedo, emis, mat, lights, groups, W, H, BASE, ALLEY_FLOOR };
 }

@@ -1,12 +1,12 @@
 <div align="center">
 
-# 🏮 Rainy Night Alley — Pixel Art Rain Effects Lab
+# 🏪 Rainy Night Konbini — Pixel Art Rain Effects Lab
 
 **Zero image files. Every pixel is drawn by code, and the rainy night is rendered in real time with WebGL2.**
 
 [**▶ Play in your browser (GitHub Pages)**](https://kumi0708.github.io/pixel-art-rain-effects-lab/?lang=en) ・ [日本語 README](README.md)
 
-![Rainy Night Alley](docs/images/hero.gif)
+![Rainy Night Konbini](docs/images/hero.gif)
 
 `320×180` ・ WebGL2 ・ no dependencies ・ no build step ・ ~1,800 lines of plain JavaScript / GLSL
 
@@ -18,8 +18,8 @@
 
 A tech demo for rendering a rain-soaked night street in real time **without breaking the pixel-art look**.
 
-- 🎨 **All art is procedural** — the izakaya, red lanterns, neon sign, vending machine, black cat, utility pole and wires… every one of the 320×180 pixels is drawn by `src/scene.js`. Not a single PNG is loaded.
-- 💡 **The night comes from shaders** — only the *daylight material colours* are painted. Darkness, lantern light and neon spill are all GPU lighting.
+- 🎨 **All art is procedural** — the convenience store interior (fridges, shelves, magazine rack, register, clerk), its sign, neon, vending machines, crosswalk, pedestrian signal, a person with an umbrella, a black cat, the utility pole and wires… every one of the 320×180 pixels is drawn by `src/scene.js`. Not a single PNG is loaded.
+- 💡 **The night comes from shaders** — only the *daylight material colours* are painted. Darkness, the white light spilling from the store onto the sidewalk and neon spill are all GPU lighting.
 - 🌧️ **Water and rain physics** — puddles grow out of a road height field, ripples spread by solving the wave equation on the GPU, and raindrops glow with the light around them.
 - 🔬 **Everything is inspectable** — switch between 9 intermediate buffers (G-Buffer, irradiance, ripple field, rain buffer…) with one click.
 
@@ -56,7 +56,7 @@ flowchart LR
   subgraph CPU["CPU (JavaScript)"]
     S["scene.js<br/>procedural art<br/>3 G-Buffers + 24 lights"]
     WX["weather.js<br/>drops, splashes, drips, lightning<br/>impacts → ripple impulses"]
-    FL["flicker groups<br/>lantern / neon / fluorescent / TV"]
+    FL["flicker groups<br/>fluorescent / neon / signal / TV"]
   end
   subgraph GPU["GPU (WebGL2 / GLSL ES 3.00)"]
     L["① LIT<br/>lighting & wetness<br/>MRT: lit colour + irradiance E"]
@@ -103,11 +103,12 @@ Each draw call writes not just colour but **three G-Buffers** at once:
 
 Some details:
 
-- Roof tiles use 3px "highlight / mid / shadow" rows, staggered every other row for the overlapping look
-- Under the eaves the albedo is darkened directly — **baked ambient occlusion**
-- Below the concrete windows: hash-length **rain-stain streaks**
-- A silhouette behind the shoji, customers behind the sliding door (dimmed emission becomes a shadow)
-- Skyline of random-width buildings with sparse lit windows, plus a radio tower with a blinking aviation light
+- **The store interior is drawn as emission**: ceiling tubes, back fridges, shelf products and the magazine rack go into `emis`, while their albedo is scaled ×0.3 with low gloss — otherwise the storefront lights would hit the glass and wash the interior out to white
+- The browsing customer and the clerk are **pixels with dimmed emission**, so they read as back-lit silhouettes against the bright store
+- The window glass gets diagonal bands where emission is nudged toward white — **fake reflections**
+- Below the facade windows: hash-length **rain-stain streaks**
+- Crosswalk stripes get thinner and closer with distance, and their puddle height is raised by the paint thickness so **water pools less on the paint**
+- Skyscrapers of random width/height mix gridded office windows with sparse homes, and the tower top has a blinking aviation light
 
 ### 2. Lighting pass (① LIT)
 
@@ -118,11 +119,11 @@ E   = ambient + Σ color_i · intensity_i · flicker_i · (1 − d/radius)²
 lit = albedo · E  +  emission · flicker_group  +  specular · gloss · wet
 ```
 
-- **Ground pixels measure distance differently**: the vertical distance from the light's ground line `gy` is stretched ×2.3 and the light's height is added, so light lands as a **wide pool under each lantern** (see irradiance view `4`).
+- **Ground pixels measure distance differently**: the vertical distance from the light's ground line `gy` is stretched ×2.3 and the light's height is added, so light lands as a **wide pool in front of the store and under the street lamp** (see irradiance view `4`).
 - Up to 24 lights are passed as uniform arrays; MRT (`drawBuffers`) writes the **lit colour** and the **irradiance E** in one go. E is reused later to tint rain and fog.
 - With `EXT_color_buffer_float` everything stays HDR in `RGBA16F`; otherwise it falls back to `RGBA8` packed at 1/4 scale (`uEnc`).
 
-**Flicker groups**: the emission alpha stores a group id; every frame the CPU computes a brightness per group and uploads `uFlick[32]`. Lanterns waver, neon occasionally *snaps* off, fluorescent tubes stutter, the TV steps through brightness levels. The key point: **the glowing pixels and the walls/road they illuminate share the same value**, so they stay in sync.
+**Flicker groups**: the emission alpha stores a group id; every frame the CPU computes a brightness per group and uploads `uFlick[32]`. Neon occasionally *snaps* off, the store and street-lamp tubes stutter now and then, the TV steps through brightness levels and the aviation light blinks. The key point: **the glowing pixels and the walls/road they illuminate share the same value**, so they stay in sync.
 
 ### 3. Wet materials
 
@@ -130,7 +131,7 @@ While it rains, `wet` rises 0 → 1 (and slowly dries when it stops), which does
 
 1. **Darkens** — a water film reduces diffuse reflection: road up to 48%, roof 35%, walls 16%
 2. **Saturates** — `mix(c, c²·2.2, 0.25·wet)` deepens colours
-3. **Shines** — gloss `mat.B` × wet adds specular (roof tiles, vending machine and road start to glint)
+3. **Shines** — gloss `mat.B` × wet adds specular (vending machines, signs and road start to glint)
 
 ![Wet](docs/images/step_2.png)
 
@@ -150,7 +151,7 @@ and a pixel is water when `h < level`. Since `level = puddle slider × wet`, pud
 
 ### 5. Planar reflections and vertical light streaks
 
-**Puddles** sample the lit image mirrored about the facade base line (y=117; inside the alley, the far floor at y=95):
+**Puddles** sample the lit image mirrored about the facade base line (y=117):
 
 ```
 srcY  = line − (y − line) · fore + rippleOffset.y
@@ -188,14 +189,14 @@ Raindrops are a few hundred CPU particles in three depth layers:
 
 | Layer | Share | Length | Speed | Brightness | Lands at y |
 |---|---|---|---|---|---|
-| Far | 45% | 3–4px | 150px/s | 0.16 | 96–128 (sidewalk, alley) |
+| Far | 45% | 3–4px | 150px/s | 0.16 | 96–128 (sidewalk) |
 | Mid | 35% | 6–8px | 235px/s | 0.32 | 126–154 |
 | Near | 20% | 10–15px | 340px/s | 0.55 | 150–184 |
 
 - Wind changes the slant; spawn positions are back-solved from the slope so **every drop lands on screen**.
 - Landing on ground spawns **splash particles** (with gravity); landing in a puddle emits a **ripple impulse**.
-- Eaves, the AC unit, the sign and the drainpipe release **big drips** that slowly bead up, fall and splash hard.
-- Everything is drawn with `gl.LINES` / `gl.POINTS` at 1px into a 320×180 buffer, additively (R = rain, G = splashes, B = bolt). During compositing it is **multiplied by the local irradiance E**, so rain near the lanterns glows red, near the neon pink, and bluish-white under the street lamp.
+- The store canopy, the vending machines, the street lamp and the stairwell eave release **big drips** that slowly bead up, fall and splash hard.
+- Everything is drawn with `gl.LINES` / `gl.POINTS` at 1px into a 320×180 buffer, additively (R = rain, G = splashes, B = bolt). During compositing it is **multiplied by the local irradiance E**, so rain in front of the store glows white, near the neon pink, and red by the pedestrian signal.
 
 ![Rain](docs/images/step_5.png)
 
@@ -207,7 +208,7 @@ The bolt is a top-down random walk (each segment has an 18% chance to spawn a si
 
 - **Fog** density comes from `mat.A` (depth) plus a band near the ground, drifted with fbm noise. Its colour is `ambient + E·0.32`, so **fog near a light takes on its colour**. Density is quantized to 6 steps and bridged with Bayer dithering.
 - **Pixel glow** uses no blur at all: the Gaussian falloff from each light is summed and **quantized to 6 steps** — stepped light rings instead of a soft smear, which keeps the pixel-art texture.
-- **Tone mapping** leaves luminance below 0.75 untouched and softly compresses above it; channels still over 1 bleed only slightly toward white so the lanterns keep their hue.
+- **Tone mapping** leaves luminance below 0.75 untouched and softly compresses above it; channels still over 1 bleed only slightly toward white so neon and signals keep their hue.
 - **5-bit Bayer quantization**: finally each channel is quantized to 32 levels with `floor(c·31 + bayer4)/31`, turning gradients into Bayer patterns for a retro feel.
 
 ![Dither](docs/images/dither.png)

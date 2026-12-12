@@ -106,7 +106,7 @@ cells = [label(up(load(f"puddle_h_{l}"), 2), f"LEVEL {l}", "height field") for l
 cells += [label(up(load(f"puddle_f_{l}"), 2), f"LEVEL {l}", "result") for l in lv]
 grid(cells, 3).save(OUT / "puddles.png")
 
-# 6) 波紋 GIF（居酒屋前の水たまりを 4 倍でクロップ、最終画｜高さ場）
+# 6) 波紋 GIF（コンビニ前の水たまりを 4 倍でクロップ、最終画｜高さ場）
 box = (36, 126, 164, 180)
 fr = []
 for i in range(60):
@@ -120,8 +120,8 @@ save_gif(fr, OUT / "ripple.gif", 40)
 # 7) 稲妻
 up(load("lightning"), 3).save(OUT / "lightning.png")
 
-# 8) ディザ比較（提灯まわりを 6 倍）
-box = (60, 70, 140, 120)
+# 8) ディザ比較（看板と店頭まわりを 6 倍）
+box = (76, 72, 156, 122)
 a = label(up(load("dither_off").crop(box), 6), "DITHER OFF")
 b = label(up(load("dither_on").crop(box), 6), "5-BIT BAYER ON")
 grid([a, b], 2).save(OUT / "dither.png")

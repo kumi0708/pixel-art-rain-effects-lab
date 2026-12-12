@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>雨夜の横丁 — Pixel Art Rain Effects Lab</title>
+<title>雨夜のコンビニ — Pixel Art Rain Effects Lab</title>
 <meta name="description" content="手続き生成ピクセルアート × WebGL2 の雨表現ラボ。水たまり反射・波動方程式の波紋・照らされた雨・ピクセルグロー。" />
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Crect width=%2216%22 height=%2216%22 fill=%22%230a1030%22/%3E%3Crect x=%226%22 y=%223%22 width=%224%22 height=%227%22 fill=%22%23e04a30%22/%3E%3Crect x=%223%22 y=%2213%22 width=%2210%22 height=%221%22 fill=%22%23ffb45a%22/%3E%3C/svg%3E" />
 <meta property="og:image" content="docs/images/hero.png" />
@@ -65,7 +65,7 @@
 </head>
 <body>
 <header>
-  <h1><b>雨夜の横丁</b> <span style="font-weight:400">Pixel Art Rain Effects Lab</span>
+  <h1><b>雨夜のコンビニ</b> <span style="font-weight:400">Pixel Art Rain Effects Lab</span>
     <small class="ja">画像ファイルゼロ・手続き生成ピクセルアート × WebGL2 の雨表現実験室</small>
     <small class="en">Zero image files — procedural pixel art × WebGL2 rain rendering lab</small></h1>
   <div class="spacer"></div>
@@ -98,13 +98,13 @@
     <div class="desc">
       <div data-viewdesc="0"><span class="ja"><b>最終合成。</b>5パス（照明→波紋→雨→合成→表示）の結果。キャンバスを<b>クリックすると水滴</b>が落ちて波紋が広がります。<kbd>0</kbd>〜<kbd>8</kbd> でビュー切替、<kbd>L</kbd> で落雷、<kbd>W</kbd> で比較ワイプ、<kbd>Space</kbd> で一時停止。</span><span class="en"><b>Final composite</b> of 5 passes (lighting → ripple → rain → compose → present). <b>Click the canvas</b> to drop water. Keys: <kbd>0</kbd>–<kbd>8</kbd> views, <kbd>L</kbd> lightning, <kbd>W</kbd> wipe, <kbd>Space</kbd> pause.</span></div>
       <div data-viewdesc="1" hidden><span class="ja"><b>アルベド。</b>JavaScript がピクセル単位で描いた「昼間の素材色」。夜の雰囲気はすべてシェーダーの照明で作っています。画像ファイルは使っていません。</span><span class="en"><b>Albedo.</b> The "daylight material colour" painted pixel-by-pixel in JavaScript. All of the night mood comes from shader lighting — no image files.</span></div>
-      <div data-viewdesc="2" hidden><span class="ja"><b>発光マップ。</b>RGB=発光色、A=<code>点滅グループID</code>。提灯・ネオン・蛍光灯・テレビがそれぞれ別のリズムで明滅し、照らす光も同期します。</span><span class="en"><b>Emission.</b> RGB = emissive colour, A = <code>flicker group id</code>. Lanterns, neon, fluorescent tubes and TV flicker on their own rhythms, and the light they cast stays in sync.</span></div>
+      <div data-viewdesc="2" hidden><span class="ja"><b>発光マップ。</b>RGB=発光色、A=<code>点滅グループID</code>。蛍光灯・ネオン・テレビ・航空障害灯がそれぞれ別のリズムで明滅し、照らす光も同期します。</span><span class="en"><b>Emission.</b> RGB = emissive colour, A = <code>flicker group id</code>. Fluorescent tubes, neon, TV and the aviation light flicker on their own rhythms, and the light they cast stays in sync.</span></div>
       <div data-viewdesc="3" hidden><span class="ja"><b>水たまり高さ場。</b>路面の凹凸を fbm ノイズ＋側溝・轍・路面の甲高で生成。<code>高さ &lt; 水位</code> の画素が水面になるので、雨が続くと水たまりが<b>低い所から順に育つ</b>（青い部分）。</span><span class="en"><b>Puddle height field.</b> fbm noise + gutter, wheel ruts and road crown. Pixels with <code>height &lt; water level</code> become water, so puddles <b>grow from the lowest spots</b> as rain accumulates (blue).</span></div>
       <div data-viewdesc="4" hidden><span class="ja"><b>放射照度 E。</b>環境光＋最大24個の点光源の合計。地面では光源の真下を中心に横長の光だまりになるよう、距離を縦方向に引き伸ばして計算。雨粒や霧はこの E を拾って色づきます。</span><span class="en"><b>Irradiance E.</b> Ambient + up to 24 point lights. On the ground the distance is stretched vertically so light pools spread sideways under each lamp. Rain and fog pick up this E.</span></div>
       <div data-viewdesc="5" hidden><span class="ja"><b>波紋シミュレーション。</b>GPU 上で 2D 波動方程式を毎フレーム解く高さ場（赤=山、青=谷）。縦2倍解像度で持つので画面上では遠近で潰れた楕円になります。勾配を整数ピクセルに丸めて反射をずらす＝<b>ピクセルロック屈折</b>。</span><span class="en"><b>Ripple simulation.</b> A height field running the 2D wave equation on the GPU every frame (red = crest, blue = trough). Stored at 2× vertical resolution, so rings appear as perspective-flattened ellipses. The gradient is rounded to whole pixels to offset reflections — <b>pixel-locked refraction</b>.</span></div>
       <div data-viewdesc="6" hidden><span class="ja"><b>雨バッファ。</b>R=雨粒（遠・中・近の3層）、G=飛沫、B=稲光。CPU で動かした数百の粒を 1px の線/点として加算描画し、合成時に周囲の光で照らします。</span><span class="en"><b>Rain buffer.</b> R = drops (far/mid/near layers), G = splashes, B = lightning bolt. Hundreds of CPU-simulated particles drawn as 1px lines/points, then lit by surrounding light during compositing.</span></div>
       <div data-viewdesc="7" hidden><span class="ja"><b>反射成分のみ。</b>水たまりは建物の足元ラインを軸にした平面鏡反射。水たまり以外の濡れた路面は、鏡像位置の周りを縦方向にジッターした平均で<b>縦に伸びる光の筋</b>を作ります。</span><span class="en"><b>Reflection only.</b> Puddles use a planar mirror about the facade base line. Wet asphalt outside puddles averages vertically jittered mirror samples to create <b>vertical light streaks</b>.</span></div>
-      <div data-viewdesc="8" hidden><span class="ja"><b>奥行き（mat.A）。</b>霧の濃さに使用。路地の奥や遠景ほど白く、霧が濃くかかります。</span><span class="en"><b>Depth (mat.A)</b> drives fog density — the alley's far end and the skyline get the thickest haze.</span></div>
+      <div data-viewdesc="8" hidden><span class="ja"><b>奥行き（mat.A）。</b>霧の濃さに使用。ビルの隙間や遠景ほど白く、霧が濃くかかります。</span><span class="en"><b>Depth (mat.A)</b> drives fog density — the gap between buildings and the skyline get the thickest haze.</span></div>
     </div>
   </section>
 
